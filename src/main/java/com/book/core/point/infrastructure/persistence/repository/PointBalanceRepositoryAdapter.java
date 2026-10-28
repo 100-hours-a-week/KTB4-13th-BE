@@ -2,6 +2,7 @@ package com.book.core.point.infrastructure.persistence.repository;
 
 import com.book.core.point.application.port.PointBalanceRepositoryPort;
 import com.book.core.point.domain.PointBalance;
+import java.math.BigDecimal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -21,6 +22,11 @@ public class PointBalanceRepositoryAdapter implements PointBalanceRepositoryPort
     @Override
     public Optional<PointBalance> findByUserIdForUpdate(final Long userId) {
         return jpaRepository.findWithLockByUserId(userId);
+    }
+
+    @Override
+    public BigDecimal availableBalance(final PointBalance balance) {
+        return balance.available();
     }
 
     @Override

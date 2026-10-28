@@ -80,4 +80,19 @@ class DeductPointUseCaseTest {
             .save(org.mockito.ArgumentMatchers.argThat(recovery -> recovery.remainingAmount().compareTo(new BigDecimal("200")) == 0));
     }
 
+    @Test
+    void 다른_결제에_예약된_잔액은_차감할_수_없다() {
+        final PointBalance balance = new PointBalance(1L, 42L, new BigDecimal("1000"));
+        balance.reserve(new BigDecimal("700"));
+        when(balances.findByUserIdForUpdate(42L)).thenReturn(Optional.of(balance));
+        when(balances.availableBalance(balance)).thenReturn(balance.available());
+
+        assertThatThrownBy(() -> useCase.execute(42L, PointType.PAYMENT, 10L, new BigDecimal("301"))).isInstanceOfSatisfying(
+            CoreException.class,
+            (final CoreException exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.POINT_EXCEEDS_BALANCE));
+        assertThat(balance.balance()).isEqualByComparingTo("1000");
+        assertThat(balance.reserved()).isEqualByComparingTo("700");
+        verifyNoInteractions(histories);
+    }
+
 }

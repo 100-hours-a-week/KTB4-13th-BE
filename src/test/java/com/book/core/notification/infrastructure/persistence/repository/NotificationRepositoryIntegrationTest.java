@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.book.core.notification.application.command.CreateNotificationCommand;
+import com.book.core.notification.application.event.NotificationStreamMessage;
+import com.book.core.notification.application.usecase.SubscribeNotificationsUseCase;
+import java.util.ArrayList;
+import java.util.List;
 import com.book.core.notification.application.usecase.CreateNotificationUseCase;
 import com.book.core.notification.application.port.NotificationRepositoryPort;
 import com.book.core.notification.application.command.ReadNotificationCommand;
@@ -20,6 +24,8 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
@@ -41,6 +47,34 @@ class NotificationRepositoryIntegrationTest {
     JdbcTemplate jdbc;
     @Autowired
     NotificationRepositoryPort repository;
+    @Autowired
+    SubscribeNotificationsUseCase subscriptions;
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    @Test
+    void 알림은_커밋_이후에만_로컬_연결에_전달되고_롤백하면_전달되지_않는다() {
+        final long userId = 77331L;
+        final List<NotificationStreamMessage> received = new ArrayList<>();
+        final Runnable unsubscribe = subscriptions.subscribe(userId, received::add);
+        try {
+            final var transactions = new TransactionTemplate(transactionManager);
+            final Long id = transactions.execute(status -> {
+                final Long savedId = createUseCase.execute(new CreateNotificationCommand(userId, "제목", "본문"));
+                assertThat(received).isEmpty();
+                return savedId;
+            });
+            assertThat(received).containsExactly(NotificationStreamMessage.notification(id));
+
+            transactions.executeWithoutResult(status -> {
+                createUseCase.execute(new CreateNotificationCommand(userId, "롤백", "본문"));
+                status.setRollbackOnly();
+            });
+            assertThat(received).containsExactly(NotificationStreamMessage.notification(id));
+        } finally {
+            unsubscribe.run();
+        }
+    }
 
     @Test
     void 신규_알림과_공통_생명주기를_MySQL에_저장한다() {

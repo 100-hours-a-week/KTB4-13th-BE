@@ -26,7 +26,7 @@ class NotificationRedisConfig {
         Gauge.builder("notification.redis.listening", container, NotificationRedisConfig::listening).register(metrics);
         container.setErrorHandler(error -> {
             metrics.counter("notification.redis.listener.errors").increment();
-            log.warn("알림 Redis 구독에서 오류가 발생했습니다. 연결 복구를 확인합니다.");
+            log.atWarn().addKeyValue("errorType", error.getClass().getSimpleName()).log("[NOTIFICATION] Redis 구독 처리 중 오류가 발생했습니다.");
         });
         container.addMessageListener(subscriber, new ChannelTopic(NotificationRedisPublisher.CHANNEL));
         return container;

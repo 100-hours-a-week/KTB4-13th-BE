@@ -8,7 +8,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 
-/** 현재 인스턴스의 연결에만 커밋된 알림을 전달합니다. */
 @Service
 public class SubscribeNotificationsUseCase {
     private final ConcurrentHashMap<Long, Set<Consumer<NotificationStreamMessage>>> subscribers = new ConcurrentHashMap<>();

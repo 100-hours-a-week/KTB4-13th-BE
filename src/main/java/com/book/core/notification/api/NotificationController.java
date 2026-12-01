@@ -4,7 +4,6 @@ import com.book.common.config.security.UserId;
 import com.book.common.response.ApiResponse;
 import com.book.core.notification.api.converter.NotificationCommandConverter;
 import com.book.core.notification.api.converter.NotificationResultConverter;
-import com.book.core.notification.api.converter.NotificationStreamResultConverter;
 import com.book.core.notification.api.response.NotificationListResponse;
 import com.book.core.notification.api.spec.NotificationControllerSpec;
 import com.book.core.notification.application.service.NotificationService;
@@ -29,7 +28,7 @@ class NotificationController implements NotificationControllerSpec {
     private final NotificationService notificationService;
     private final NotificationCommandConverter commandConverter;
     private final NotificationResultConverter resultConverter;
-    private final NotificationStreamResultConverter streamResultConverter;
+    private final NotificationStreamManager streamManager;
 
     @Override
     @GetMapping
@@ -41,7 +40,9 @@ class NotificationController implements NotificationControllerSpec {
     @Override
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> stream(@UserId final Long userId) {
-        return streamResultConverter.toResponse((final var subscriber) -> notificationService.subscribe(userId, subscriber));
+        final SseEmitter emitter = streamManager.open(subscriber -> notificationService.subscribe(userId, subscriber));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Accel-Buffering", "no")
+            .contentType(MediaType.TEXT_EVENT_STREAM).body(emitter);
     }
 
     @Override

@@ -22,7 +22,6 @@ import com.book.support.config.WebCorsConfiguration;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import com.book.core.notification.api.converter.NotificationCommandConverter;
 import com.book.core.notification.api.converter.NotificationResultConverter;
-import com.book.core.notification.api.converter.NotificationStreamResultConverter;
 import com.book.core.notification.application.command.GetNotificationsCommand;
 import com.book.core.notification.application.result.GetNotificationsResult;
 import com.book.core.notification.application.result.NotificationItemResult;
@@ -56,7 +55,7 @@ class NotificationControllerTest {
     @MockitoBean
     NotificationService service;
     @MockitoBean
-    NotificationStreamResultConverter streamResultConverter;
+    NotificationStreamManager streamManager;
     @MockitoBean(name = "serviceJwtDecoder")
     JwtDecoder decoder;
 
@@ -85,13 +84,12 @@ class NotificationControllerTest {
     @Test
     void 인증된_사용자는_SSE_연결을_요청할_수_있다() throws Exception {
         authenticate();
-        when(streamResultConverter.toResponse(any()))
-            .thenReturn(org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
-                .contentType(MediaType.TEXT_EVENT_STREAM).body(new SseEmitter(1000L)));
+        when(streamManager.open(any())).thenReturn(new SseEmitter(1000L));
         mvc.perform(get("/api/v1/notifications/stream").header("Authorization", "Bearer test-token")).andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
-            .andExpect(header().string("Cache-Control", "no-store")).andExpect(request().asyncStarted());
-        verify(streamResultConverter).toResponse(any());
+            .andExpect(header().string("Cache-Control", "no-store")).andExpect(header().string("X-Accel-Buffering", "no"))
+            .andExpect(request().asyncStarted());
+        verify(streamManager).open(any());
     }
 
     @Test

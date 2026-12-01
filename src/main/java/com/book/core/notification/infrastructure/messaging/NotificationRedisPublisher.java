@@ -10,7 +10,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-/** The DB commit is authoritative; Pub/Sub has no replay. */
 @Component
 @ConditionalOnProperty(name = "notification.redis.enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
@@ -25,11 +24,17 @@ class NotificationRedisPublisher {
         metrics.counter("notification.saved").increment();
         try {
             final Long subscriberCount = redis.convertAndSend(CHANNEL, event.userId() + ":" + event.notificationId());
-            final String result = subscriberCount == null || subscriberCount == 0 ? "no_subscribers" : "success";
+            final String result;
+            if (subscriberCount == null || subscriberCount == 0) {
+                result = "no_subscribers";
+            } else {
+                result = "success";
+            }
             metrics.counter("notification.redis.publish", "result", result).increment();
         } catch (final RuntimeException exception) {
             metrics.counter("notification.redis.publish", "result", "failure").increment();
-            log.warn("[NOTIFICATION] 커밋된 알림의 Redis 발행에 실패했습니다. 재전송은 지원되지 않습니다.");
+            log.atWarn().addKeyValue("notificationId", event.notificationId())
+                .addKeyValue("errorType", exception.getClass().getSimpleName()).log("[NOTIFICATION] 저장된 알림의 Redis 발행에 실패했습니다.");
         }
     }
 }

@@ -17,10 +17,9 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/** 이 인스턴스의 연결만 관리하며 끊어진 동안의 이벤트는 재전송하지 않습니다. */
 @Component
 @Slf4j
-public class NotificationStreamManager {
+class NotificationStreamManager {
     private static final long TIMEOUT_MILLIS = 180_000L;
     private final Map<UUID, Stream> streams = new ConcurrentHashMap<>();
     private final NotificationHeartbeatScheduler heartbeatScheduler;
@@ -38,7 +37,7 @@ public class NotificationStreamManager {
         heartbeatScheduler.start(this::heartbeat);
     }
 
-    public SseEmitter open(final Function<Consumer<NotificationStreamMessage>, Runnable> subscribe) {
+    SseEmitter open(final Function<Consumer<NotificationStreamMessage>, Runnable> subscribe) {
         final UUID id = UUID.randomUUID();
         final Stream stream = new Stream(id);
         streams.put(id, stream);
@@ -66,7 +65,8 @@ public class NotificationStreamManager {
             try {
                 stream.heartbeat();
             } catch (final RuntimeException exception) {
-                log.warn("SSE heartbeat 연결 정리에 실패했습니다.", exception);
+                log.atWarn().addKeyValue("connectionId", stream.id).addKeyValue("errorType", exception.getClass().getSimpleName())
+                    .log("[NOTIFICATION] SSE heartbeat 연결 정리에 실패했습니다.");
             }
         }
     }
@@ -103,7 +103,8 @@ public class NotificationStreamManager {
                     action.run();
                 } catch (final RuntimeException exception) {
                     metrics.counter("notification.sse.cleanup", "result", "failure").increment();
-                    log.warn("SSE 연결 구독을 정리하지 못했습니다.");
+                    log.atWarn().addKeyValue("connectionId", id).addKeyValue("errorType", exception.getClass().getSimpleName())
+                        .log("[NOTIFICATION] SSE 연결 구독을 정리하지 못했습니다.");
                 }
             }
         }
@@ -149,7 +150,8 @@ public class NotificationStreamManager {
             try {
                 emitter.completeWithError(exception);
             } catch (final RuntimeException completionFailure) {
-                log.debug("이미 종료된 SSE 연결의 오류 완료에 실패했습니다.", completionFailure);
+                log.atDebug().addKeyValue("connectionId", id).addKeyValue("errorType", completionFailure.getClass().getSimpleName())
+                    .log("[NOTIFICATION] SSE 연결의 오류 완료에 실패했습니다.");
             }
         }
     }

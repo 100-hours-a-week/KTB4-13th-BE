@@ -13,7 +13,6 @@ import com.book.core.auth.infrastructure.security.JwtAuthenticationEntryPoint;
 import com.book.core.auth.infrastructure.security.SecurityConfiguration;
 import com.book.core.notification.api.converter.NotificationCommandConverter;
 import com.book.core.notification.api.converter.NotificationResultConverter;
-import com.book.core.notification.api.converter.NotificationStreamResultConverter;
 import com.book.core.notification.application.event.NotificationStreamMessage;
 import com.book.core.notification.application.service.NotificationService;
 import com.book.core.user.application.usecase.CheckUserRestrictionUseCase;
@@ -39,7 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(NotificationController.class)
 @Import({NotificationCommandConverter.class, NotificationResultConverter.class, UserIdMvcConfig.class, SecurityConfiguration.class,
     JwtAuthenticationEntryPoint.class, WebCorsConfiguration.class, NotificationStreamManager.class, NotificationHeartbeatScheduler.class,
-    NotificationStreamResultConverter.class, NotificationStreamContractTest.Meters.class})
+    NotificationStreamContractTest.Meters.class})
 @ActiveProfiles("test")
 class NotificationStreamContractTest {
     @Autowired

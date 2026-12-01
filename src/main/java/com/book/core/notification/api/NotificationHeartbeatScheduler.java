@@ -7,7 +7,6 @@ import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-/** 다른 업무의 Spring 스케줄러와 분리된 단일 SSE heartbeat 실행기입니다. */
 @Component
 @Slf4j
 class NotificationHeartbeatScheduler {
@@ -23,7 +22,8 @@ class NotificationHeartbeatScheduler {
             try {
                 heartbeat.run();
             } catch (final RuntimeException exception) {
-                log.warn("SSE heartbeat 실행에 실패했습니다. 다음 주기에 다시 시도합니다.", exception);
+                log.atWarn().addKeyValue("errorType", exception.getClass().getSimpleName())
+                    .log("[NOTIFICATION] SSE heartbeat 실행에 실패했습니다. 다음 주기에 다시 시도합니다.");
             }
         }, interval, interval, unit);
     }

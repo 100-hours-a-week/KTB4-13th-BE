@@ -41,7 +41,8 @@ class NotificationRedisSubscriber implements MessageListener, SubscriptionListen
             subscribers.notifySubscribers(new NotificationCreatedEvent(userId, notificationId));
         } catch (final IllegalArgumentException exception) {
             metrics.counter("notification.redis.received", "result", "invalid").increment();
-            log.warn("[NOTIFICATION] 형식이 올바르지 않은 Redis 이벤트를 무시했습니다.");
+            log.atWarn().addKeyValue("errorType", exception.getClass().getSimpleName())
+                .log("[NOTIFICATION] 형식이 올바르지 않은 Redis 이벤트를 무시했습니다.");
         }
     }
 }

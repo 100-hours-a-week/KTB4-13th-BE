@@ -48,10 +48,11 @@ class NotificationRedisListenerSupervisor {
                 listenerContainer.stop();
             } catch (final RuntimeException stopException) {
                 metrics.counter("notification.redis.listener.reset", "result", "failure").increment();
-                log.warn("Redis 알림 구독을 초기화하지 못했습니다. 다음 재시도를 확인합니다.");
+                log.atWarn().addKeyValue("errorType", stopException.getClass().getSimpleName()).log("[NOTIFICATION] Redis 구독을 중지하지 못했습니다.");
             }
             metrics.counter("notification.redis.listener.start", "result", "failure").increment();
-            log.warn("Redis 알림 구독을 시작하지 못했습니다. 5초 뒤 다시 시도합니다.");
+            log.atWarn().addKeyValue("retryIntervalSeconds", RETRY_INTERVAL_SECONDS)
+                .addKeyValue("errorType", exception.getClass().getSimpleName()).log("[NOTIFICATION] Redis 구독을 시작하지 못해 다시 시도합니다.");
         }
     }
 

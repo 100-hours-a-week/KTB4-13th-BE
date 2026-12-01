@@ -76,8 +76,9 @@ class NotificationStreamContractTest {
         assertThat(result.getResponse().getContentAsString()).contains("event:connected");
         assertThat(meters.get("notification.sse.connections").gauge().value()).isEqualTo(1);
         receiver.get().accept(NotificationStreamMessage.notification(99L));
+        receiver.get().accept(NotificationStreamMessage.syncRequired());
         assertThat(result.getResponse().getContentAsString())
-            .contains("event:notification", "\"notificationId\":99")
+            .contains("event:notification", "\"notificationId\":99", "event:notification-sync-required", "required")
             .doesNotContain("id:99");
         result.getRequest().getAsyncContext().complete();
         assertThat(unsubscribed).isTrue();

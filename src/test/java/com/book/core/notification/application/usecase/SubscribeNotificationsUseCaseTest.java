@@ -39,4 +39,18 @@ class SubscribeNotificationsUseCaseTest {
         useCase.notifySubscribers(event);
         assertThat(received).containsExactly(NotificationStreamMessage.notification(10L));
     }
+
+    @Test
+    void 동기화_신호는_현재_인스턴스의_모든_연결에만_전달한다() {
+        final var useCase = new SubscribeNotificationsUseCase();
+        final List<NotificationStreamMessage> first = new ArrayList<>();
+        final List<NotificationStreamMessage> other = new ArrayList<>();
+        useCase.subscribe(1L, first::add);
+        useCase.subscribe(2L, other::add);
+
+        useCase.notifySyncRequired();
+
+        assertThat(first).containsExactly(NotificationStreamMessage.syncRequired());
+        assertThat(other).containsExactly(NotificationStreamMessage.syncRequired());
+    }
 }

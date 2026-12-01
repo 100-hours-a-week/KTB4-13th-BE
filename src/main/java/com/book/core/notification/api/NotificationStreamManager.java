@@ -112,9 +112,17 @@ class NotificationStreamManager {
         private void send(final NotificationStreamMessage message) {
             try {
                 metrics.counter("notification.sse.delivery", "result", "attempt").increment();
-                emitter.send(SseEmitter.event().name(message.eventName())
-                    .data(Map.of("notificationId", message.notificationId()), MediaType.APPLICATION_JSON));
+                final var event = SseEmitter.event().name(message.eventName());
+                if (message.notificationId() == null) {
+                    event.data("required");
+                } else {
+                    event.data(Map.of("notificationId", message.notificationId()), MediaType.APPLICATION_JSON);
+                }
+                emitter.send(event);
                 metrics.counter("notification.sse.delivery", "result", "sent").increment();
+                if (message.notificationId() == null) {
+                    metrics.counter("notification.sse.sync_required").increment();
+                }
             } catch (final IOException exception) {
                 metrics.counter("notification.sse.delivery", "result", "failure").increment();
                 fail(exception);

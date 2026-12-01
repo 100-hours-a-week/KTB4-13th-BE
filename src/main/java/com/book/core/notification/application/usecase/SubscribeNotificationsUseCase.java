@@ -2,12 +2,11 @@ package com.book.core.notification.application.usecase;
 
 import com.book.core.notification.application.event.NotificationCreatedEvent;
 import com.book.core.notification.application.event.NotificationStreamMessage;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 
 @Service
 public class SubscribeNotificationsUseCase {
@@ -27,10 +26,15 @@ public class SubscribeNotificationsUseCase {
         return () -> removeSubscriber(userId, subscriber);
     }
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifySubscribers(final NotificationCreatedEvent event) {
         final Set<Consumer<NotificationStreamMessage>> listeners = subscribers.get(event.userId());
         notifySubscribers(event.userId(), listeners, NotificationStreamMessage.notification(event.notificationId()));
+    }
+
+    public void notifySyncRequired() {
+        for (final Map.Entry<Long, Set<Consumer<NotificationStreamMessage>>> entry : subscribers.entrySet()) {
+            notifySubscribers(entry.getKey(), entry.getValue(), NotificationStreamMessage.syncRequired());
+        }
     }
 
     private void notifySubscribers(

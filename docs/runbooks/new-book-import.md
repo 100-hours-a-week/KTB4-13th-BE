@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `NEW_BOOK_IMPORT_ENABLED` | `true` | `false` | `false`면 스케줄러 빈을 만들지 않습니다. |
 | `NATIONAL_LIBRARY_ISBN_API_KEY` | 국립중앙도서관 키 | 없음 | 배치를 켠 상태에서 비어 있으면 앱이 시작되지 않습니다. |
-| `JEONGBO_NARU_API_KEY` | 정보나루 키 | 없음 | 이전 이름 `DATA_FOR_LIBRARY_API_KEY`도 읽습니다. 비어 있으면 앱이 시작되지 않습니다. |
+| `JEONGBO_NARU_API_KEY` | 정보나루 키 | 없음 | 이전 이름 `DATA_FOR_LIBRARY_API_KEY`도 읽습니다. 배치를 켠 상태에서 비어 있으면 앱이 시작되지 않습니다. |
 | `JEONGBO_NARU_DAILY_LIMIT` | `30000` | `500` | 하루 상세 호출 한도입니다. 이전 이름 `DATA_FOR_LIBRARY_DAILY_LIMIT`도 읽습니다. 기본값 500은 서버 IP를 등록하지 않은 로컬용입니다. |
 | `NEW_BOOK_IMPORT_DISCORD_WEBHOOK_URL` | 선택 | 비어 있음 | 실행 결과 알림을 보낼 웹훅입니다. 비우면 전송을 건너뜁니다. |
 | `APP_NEWBOOK_COLLECTIONCRON` | 선택 | `0 0 3 * * *` | 실행 시각을 바꿀 때만 넣습니다. |

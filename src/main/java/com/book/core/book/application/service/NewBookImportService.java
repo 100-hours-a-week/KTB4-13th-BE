@@ -7,7 +7,7 @@ import com.book.core.book.application.port.NewBookImportLock;
 import com.book.core.book.application.port.NewBookImportNotifier;
 import com.book.core.book.application.result.NewBookCandidate;
 import com.book.core.book.application.result.NewBookDetailFound;
-import com.book.core.book.application.result.NewBookDetailLookup;
+import com.book.core.book.application.result.NewBookDetailLookupResult;
 import com.book.core.book.application.result.NewBookImportOutcome;
 import com.book.core.book.application.result.NewBookImportReport;
 import com.book.core.book.application.usecase.CollectNewBooksUseCase;
@@ -115,26 +115,22 @@ public class NewBookImportService {
     private NewBookImportOutcome importBook(final NewBookCandidate candidate, final NewBookImportRun run) {
         final String isbn13 = candidate.isbn13();
         final long startedAt = System.nanoTime();
-        final NewBookDetailLookup lookup;
+        final NewBookDetailLookupResult result;
         try {
-            lookup = findNewBookDetail.findDetail(isbn13);
+            result = findNewBookDetail.findDetail(isbn13);
         } catch (final NewBookCollectorException exception) {
             run.detailCallCount++;
             throw exception;
         }
-        return switch (lookup) {
+        run.detailCallCount += result.callCount();
+        return switch (result.lookup()) {
             case NewBookImportOutcome outcome -> {
-                if (outcome != NewBookImportOutcome.ALREADY_REGISTERED
-                    && outcome != NewBookImportOutcome.BUDGET_EXHAUSTED) {
-                    run.detailCallCount++;
+                if (result.callCount() > 0) {
                     logDetailElapsed(isbn13, startedAt);
                 }
                 yield outcome;
             }
-            case NewBookDetailFound found -> {
-                run.detailCallCount++;
-                yield registerBook(candidate, found, startedAt);
-            }
+            case NewBookDetailFound found -> registerBook(candidate, found, startedAt);
         };
     }
 

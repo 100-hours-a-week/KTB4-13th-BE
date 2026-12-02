@@ -25,15 +25,18 @@ import com.book.core.book.application.port.DuplicateImportedIsbnException;
 import com.book.core.book.application.port.NewBookCollector;
 import com.book.core.book.application.port.NewBookImportLock;
 import com.book.core.book.application.port.NewBookImportNotifier;
+import com.book.core.book.application.port.NewBookRetryWait;
 import com.book.core.book.application.result.BookDetail;
 import com.book.core.book.application.result.NewBookCandidate;
 import com.book.core.book.application.result.NewBookDetailFound;
+import com.book.core.book.application.result.NewBookDetailLookupResult;
 import com.book.core.book.application.result.NewBookImportOutcome;
 import com.book.core.book.application.result.NewBookImportReport;
 import com.book.core.book.application.service.NewBookImportService;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -67,6 +70,8 @@ class NewBookImportUseCasesTest {
     private NewBookDetailCallBudget budget;
     @Mock
     private RegisterNewBookUseCase registration;
+    @Mock
+    private NewBookRetryWait retryWait;
 
     @Test
     void 락을_획득하지_못하면_두_API_모두_호출하지_않는다() {
@@ -91,7 +96,7 @@ class NewBookImportUseCasesTest {
             return true;
         }).when(lock).runIfAcquired(any());
         when(collection.collect(TODAY)).thenReturn(List.of(CANDIDATE, OTHER_CANDIDATE));
-        when(details.findDetail(ISBN)).thenReturn(NewBookImportOutcome.RATE_LIMITED);
+        when(details.findDetail(ISBN)).thenReturn(new NewBookDetailLookupResult(NewBookImportOutcome.RATE_LIMITED, 1));
 
         new NewBookImportService(lock, collection, details, registration, notifier).importNewBooks(TODAY);
 
@@ -103,13 +108,13 @@ class NewBookImportUseCasesTest {
     void 이미_등록된_도서는_호출하지_않는다() {
         when(books.existsByIsbn13(ISBN)).thenReturn(true);
 
-        assertThat(importer().findDetail(ISBN)).isEqualTo(NewBookImportOutcome.ALREADY_REGISTERED);
+        assertThat(importer().findDetail(ISBN).lookup()).isEqualTo(NewBookImportOutcome.ALREADY_REGISTERED);
         verifyNoInteractions(budget, collector, registration);
     }
 
     @Test
     void 예산이_없으면_상세_조회하지_않는다() {
-        assertThat(importer().findDetail(ISBN)).isEqualTo(NewBookImportOutcome.BUDGET_EXHAUSTED);
+        assertThat(importer().findDetail(ISBN).lookup()).isEqualTo(NewBookImportOutcome.BUDGET_EXHAUSTED);
         verifyNoInteractions(collector, registration);
     }
 
@@ -118,7 +123,7 @@ class NewBookImportUseCasesTest {
         when(budget.tryAcquire()).thenReturn(true);
         when(collector.findDetail(ISBN)).thenReturn(Optional.empty());
 
-        assertThat(importer().findDetail(ISBN)).isEqualTo(NewBookImportOutcome.MISSING_DETAIL);
+        assertThat(importer().findDetail(ISBN).lookup()).isEqualTo(NewBookImportOutcome.MISSING_DETAIL);
         verifyNoInteractions(registration);
     }
 
@@ -127,16 +132,61 @@ class NewBookImportUseCasesTest {
         when(budget.tryAcquire()).thenReturn(true);
         when(collector.findDetail(ISBN)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.RATE_LIMIT));
 
-        assertThat(importer().findDetail(ISBN)).isEqualTo(NewBookImportOutcome.RATE_LIMITED);
+        assertThat(importer().findDetail(ISBN).lookup()).isEqualTo(NewBookImportOutcome.RATE_LIMITED);
         verifyNoInteractions(registration);
     }
 
     @Test
-    void 일시_오류는_LOOKUP_FAILED로_집계한다() {
+    void 일시_오류가_두_번_이어지면_예산을_시도마다_쓰고_LOOKUP_FAILED로_집계한다() {
         when(budget.tryAcquire()).thenReturn(true);
         when(collector.findDetail(ISBN)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.TEMPORARY));
 
-        assertThat(importer().findDetail(ISBN)).isEqualTo(NewBookImportOutcome.LOOKUP_FAILED);
+        final var result = importer().findDetail(ISBN);
+
+        assertThat(result).isEqualTo(new NewBookDetailLookupResult(NewBookImportOutcome.LOOKUP_FAILED, 2));
+        verify(budget, times(2)).tryAcquire();
+        verify(collector, times(2)).findDetail(ISBN);
+        verify(retryWait).await(argThat((final Duration delay) -> !delay.isNegative() && delay.toMillis() <= 500));
+    }
+
+    @Test
+    void 일시_오류_뒤_재시도에_성공하면_호출_두_번으로_집계한다() {
+        final var detail = new BookDetail("신간", "저자", null, "출판사", "800", null);
+        when(budget.tryAcquire()).thenReturn(true);
+        when(collector.findDetail(ISBN)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.TEMPORARY))
+            .thenReturn(Optional.of(detail));
+
+        assertThat(importer().findDetail(ISBN)).isEqualTo(new NewBookDetailLookupResult(new NewBookDetailFound(detail), 2));
+    }
+
+    @Test
+    void 재시도_전에_예산이_떨어지면_다시_호출하지_않고_BUDGET_EXHAUSTED로_멈춘다() {
+        when(budget.tryAcquire()).thenReturn(true, false);
+        when(collector.findDetail(ISBN)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.TEMPORARY));
+
+        assertThat(importer().findDetail(ISBN)).isEqualTo(new NewBookDetailLookupResult(NewBookImportOutcome.BUDGET_EXHAUSTED, 1));
+        verify(collector, times(1)).findDetail(ISBN);
+    }
+
+    @Test
+    void 요청_거부와_호출_제한은_다시_시도하지_않는다() {
+        when(budget.tryAcquire()).thenReturn(true);
+        when(collector.findDetail(ISBN)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.RATE_LIMIT),
+            new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, "authErr"));
+
+        assertThat(importer().findDetail(ISBN)).isEqualTo(new NewBookDetailLookupResult(NewBookImportOutcome.RATE_LIMITED, 1));
+        assertThatThrownBy(() -> importer().findDetail(ISBN)).isInstanceOf(NewBookCollectorException.class);
+        verify(collector, times(2)).findDetail(ISBN);
+        verifyNoInteractions(retryWait);
+    }
+
+    @Test
+    void 재시도_대기는_지수로_늘어난_상한_안에서_무작위로_정한다() {
+        for (int i = 0; i < 100; i++) {
+            assertThat(FindNewBookDetailUseCase.jitteredDelay(1)).isBetween(Duration.ZERO, Duration.ofMillis(500));
+            assertThat(FindNewBookDetailUseCase.jitteredDelay(2)).isBetween(Duration.ZERO, Duration.ofSeconds(1));
+            assertThat(FindNewBookDetailUseCase.jitteredDelay(10)).isBetween(Duration.ZERO, Duration.ofSeconds(5));
+        }
     }
 
     @Test
@@ -144,7 +194,7 @@ class NewBookImportUseCasesTest {
         when(budget.tryAcquire()).thenReturn(true);
         when(collector.findDetail(ISBN)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED));
 
-        assertThatThrownBy(() -> importer().findDetail(ISBN)).isInstanceOf(NewBookCollectorException.class);
+        assertThatThrownBy(() -> importer().findDetail(ISBN).lookup()).isInstanceOf(NewBookCollectorException.class);
     }
 
     @Test
@@ -179,7 +229,7 @@ class NewBookImportUseCasesTest {
             return true;
         }).when(lock).runIfAcquired(any());
         when(collection.collect(TODAY)).thenReturn(List.of(CANDIDATE, OTHER_CANDIDATE));
-        when(details.findDetail(any())).thenReturn(new NewBookDetailFound(detail));
+        when(details.findDetail(any())).thenReturn(new NewBookDetailLookupResult(new NewBookDetailFound(detail), 1));
         when(registration.register(CANDIDATE, detail)).thenThrow(new DuplicateImportedIsbnException(new RuntimeException()));
         when(registration.register(OTHER_CANDIDATE, detail)).thenThrow(new DataIntegrityViolationException("other constraint"));
         final var logger = (Logger) LoggerFactory.getLogger(NewBookImportService.class);
@@ -210,7 +260,7 @@ class NewBookImportUseCasesTest {
             return true;
         }).when(lock).runIfAcquired(any());
         when(collection.collect(TODAY)).thenReturn(List.of(CANDIDATE, OTHER_CANDIDATE));
-        when(details.findDetail(any())).thenReturn(new NewBookDetailFound(detail));
+        when(details.findDetail(any())).thenReturn(new NewBookDetailLookupResult(new NewBookDetailFound(detail), 1));
         when(registration.register(CANDIDATE, detail)).thenThrow(new CoreException(ErrorCode.INVALID_REQUEST));
         when(registration.register(OTHER_CANDIDATE, detail)).thenReturn(true);
 
@@ -229,12 +279,12 @@ class NewBookImportUseCasesTest {
             .mapToObj((final var index) -> index == 0 ? ISBN : "97889839219" + String.format("%02d", index))
             .map((final var isbn) -> new NewBookCandidate(isbn, TODAY.minusDays(1))).toList();
         when(collection.collect(TODAY)).thenReturn(isbns);
-        when(details.findDetail(any())).thenReturn(outcome);
+        when(details.findDetail(any())).thenReturn(new NewBookDetailLookupResult(outcome, 1));
 
         new NewBookImportService(lock, collection, details, registration, notifier).importNewBooks(TODAY);
     }
 
     private FindNewBookDetailUseCase importer() {
-        return new FindNewBookDetailUseCase(books, collector, budget);
+        return new FindNewBookDetailUseCase(books, collector, budget, retryWait);
     }
 }

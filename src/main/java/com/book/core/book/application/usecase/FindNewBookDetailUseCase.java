@@ -43,7 +43,7 @@ public class FindNewBookDetailUseCase {
                     .log("[BOOK] 신간 도서 상세 조회에 실패했습니다. isbn13={}, attempt={}, reason={}, externalCode={}", isbn13, attempt,
                         exception.reason(), exception.externalCode());
                 switch (exception.reason()) {
-                    case REJECTED -> throw exception;
+                    case REJECTED -> throw new NewBookDetailRejectedException(exception, attempt);
                     case RATE_LIMIT -> {
                         return new NewBookDetailLookupResult(NewBookImportOutcome.RATE_LIMITED, attempt);
                     }

@@ -12,6 +12,7 @@ import com.book.core.book.application.result.NewBookImportOutcome;
 import com.book.core.book.application.result.NewBookImportReport;
 import com.book.core.book.application.usecase.CollectNewBooksUseCase;
 import com.book.core.book.application.usecase.FindNewBookDetailUseCase;
+import com.book.core.book.application.usecase.NewBookDetailRejectedException;
 import com.book.core.book.application.usecase.RegisterNewBookUseCase;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -118,9 +119,9 @@ public class NewBookImportService {
         final NewBookDetailLookupResult result;
         try {
             result = findNewBookDetail.findDetail(isbn13);
-        } catch (final NewBookCollectorException exception) {
-            run.detailCallCount++;
-            throw exception;
+        } catch (final NewBookDetailRejectedException exception) {
+            run.detailCallCount += exception.callCount();
+            throw exception.getCause();
         }
         run.detailCallCount += result.callCount();
         return switch (result.lookup()) {

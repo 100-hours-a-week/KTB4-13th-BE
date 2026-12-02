@@ -175,7 +175,7 @@ class NewBookImportUseCasesTest {
             new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, "authErr"));
 
         assertThat(importer().findDetail(ISBN)).isEqualTo(new NewBookDetailLookupResult(NewBookImportOutcome.RATE_LIMITED, 1));
-        assertThatThrownBy(() -> importer().findDetail(ISBN)).isInstanceOf(NewBookCollectorException.class);
+        assertThatThrownBy(() -> importer().findDetail(ISBN)).isInstanceOf(NewBookDetailRejectedException.class);
         verify(collector, times(2)).findDetail(ISBN);
         verifyNoInteractions(retryWait);
     }
@@ -190,11 +190,27 @@ class NewBookImportUseCasesTest {
     }
 
     @Test
-    void 요청_거부는_예외를_다시_던진다() {
+    void 요청_거부는_원래_예외와_호출_수를_담아_던진다() {
+        final var rejected = new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED);
         when(budget.tryAcquire()).thenReturn(true);
-        when(collector.findDetail(ISBN)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED));
+        when(collector.findDetail(ISBN)).thenThrow(rejected);
 
-        assertThatThrownBy(() -> importer().findDetail(ISBN).lookup()).isInstanceOf(NewBookCollectorException.class);
+        assertThatThrownBy(() -> importer().findDetail(ISBN)).isInstanceOfSatisfying(NewBookDetailRejectedException.class,
+            (final var exception) -> {
+                assertThat(exception.getCause()).isSameAs(rejected);
+                assertThat(exception.callCount()).isEqualTo(1);
+            });
+    }
+
+    @Test
+    void 일시_오류_뒤_재시도에서_요청_거부가_나면_호출_두_번으로_던진다() {
+        when(budget.tryAcquire()).thenReturn(true);
+        when(collector.findDetail(ISBN)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.TEMPORARY),
+            new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED));
+
+        assertThatThrownBy(() -> importer().findDetail(ISBN)).isInstanceOfSatisfying(NewBookDetailRejectedException.class,
+            (final var exception) -> assertThat(exception.callCount()).isEqualTo(2));
+        verify(budget, times(2)).tryAcquire();
     }
 
     @Test
@@ -204,13 +220,14 @@ class NewBookImportUseCasesTest {
             return true;
         }).when(lock).runIfAcquired(any());
         when(collection.collect(TODAY)).thenReturn(List.of(CANDIDATE, OTHER_CANDIDATE));
-        when(details.findDetail(ISBN)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, "authErr"));
+        final var rejected = new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, "authErr");
+        when(details.findDetail(ISBN)).thenThrow(new NewBookDetailRejectedException(rejected, 2));
 
         assertThatThrownBy(() -> new NewBookImportService(lock, collection, details, registration, notifier).importNewBooks(TODAY))
-            .isInstanceOf(NewBookCollectorException.class);
+            .isSameAs(rejected);
         verify(details).findDetail(ISBN);
         verifyNoMoreInteractions(details);
-        verify(notifier).send(argThat((final var report) -> report.failureReason().contains("authErr") && report.detailCallCount() == 1));
+        verify(notifier).send(argThat((final var report) -> report.failureReason().contains("authErr") && report.detailCallCount() == 2));
     }
 
     @Test

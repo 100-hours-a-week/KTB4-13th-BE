@@ -7,11 +7,12 @@ import com.book.core.book.application.port.NewBookImportLock;
 import com.book.core.book.application.port.NewBookImportNotifier;
 import com.book.core.book.application.result.NewBookCandidate;
 import com.book.core.book.application.result.NewBookDetailFound;
-import com.book.core.book.application.result.NewBookDetailLookup;
+import com.book.core.book.application.result.NewBookDetailLookupResult;
 import com.book.core.book.application.result.NewBookImportOutcome;
 import com.book.core.book.application.result.NewBookImportReport;
 import com.book.core.book.application.usecase.CollectNewBooksUseCase;
 import com.book.core.book.application.usecase.FindNewBookDetailUseCase;
+import com.book.core.book.application.usecase.NewBookDetailRejectedException;
 import com.book.core.book.application.usecase.RegisterNewBookUseCase;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -72,14 +73,14 @@ public class NewBookImportService {
             run.candidateCount = candidates.size();
             int consecutiveFailures = 0;
             for (final NewBookCandidate candidate : candidates) {
-                final NewBookImportOutcome outcome = importBook(candidate, today, run);
+                final NewBookImportOutcome outcome = importBook(candidate, run);
                 run.outcomes.merge(outcome, 1, Integer::sum);
                 if (outcome == NewBookImportOutcome.BUDGET_EXHAUSTED || outcome == NewBookImportOutcome.RATE_LIMITED) {
                     break;
                 }
                 if (outcome == NewBookImportOutcome.LOOKUP_FAILED) {
                     consecutiveFailures++;
-                } else if (outcome != NewBookImportOutcome.ALREADY_REGISTERED && outcome != NewBookImportOutcome.WAITING_RETRY) {
+                } else if (outcome != NewBookImportOutcome.ALREADY_REGISTERED) {
                     consecutiveFailures = 0;
                 }
                 if (consecutiveFailures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {
@@ -112,29 +113,25 @@ public class NewBookImportService {
         }
     }
 
-    private NewBookImportOutcome importBook(final NewBookCandidate candidate, final LocalDate today, final NewBookImportRun run) {
+    private NewBookImportOutcome importBook(final NewBookCandidate candidate, final NewBookImportRun run) {
         final String isbn13 = candidate.isbn13();
         final long startedAt = System.nanoTime();
-        final NewBookDetailLookup lookup;
+        final NewBookDetailLookupResult result;
         try {
-            lookup = findNewBookDetail.findDetail(isbn13, today);
-        } catch (final NewBookCollectorException exception) {
-            run.detailCallCount++;
-            throw exception;
+            result = findNewBookDetail.findDetail(isbn13);
+        } catch (final NewBookDetailRejectedException exception) {
+            run.detailCallCount += exception.callCount();
+            throw exception.getCause();
         }
-        return switch (lookup) {
+        run.detailCallCount += result.callCount();
+        return switch (result.lookup()) {
             case NewBookImportOutcome outcome -> {
-                if (outcome != NewBookImportOutcome.ALREADY_REGISTERED && outcome != NewBookImportOutcome.WAITING_RETRY
-                    && outcome != NewBookImportOutcome.BUDGET_EXHAUSTED) {
-                    run.detailCallCount++;
+                if (result.callCount() > 0) {
                     logDetailElapsed(isbn13, startedAt);
                 }
                 yield outcome;
             }
-            case NewBookDetailFound found -> {
-                run.detailCallCount++;
-                yield registerBook(candidate, found, startedAt);
-            }
+            case NewBookDetailFound found -> registerBook(candidate, found, startedAt);
         };
     }
 

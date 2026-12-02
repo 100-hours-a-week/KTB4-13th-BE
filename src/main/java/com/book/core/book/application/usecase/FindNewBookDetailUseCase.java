@@ -1,15 +1,17 @@
 package com.book.core.book.application.usecase;
 
 import com.book.common.annotation.UseCase;
-import com.book.core.book.application.port.NewBookCollectorException;
-import com.book.core.book.application.port.NewBookDetailCallBudget;
 import com.book.core.book.application.port.BookRepositoryPort;
 import com.book.core.book.application.port.NewBookCollector;
-import com.book.core.book.application.port.NewBookLookupBackoff;
+import com.book.core.book.application.port.NewBookCollectorException;
+import com.book.core.book.application.port.NewBookDetailCallBudget;
+import com.book.core.book.application.port.NewBookRetryWait;
 import com.book.core.book.application.result.NewBookDetailFound;
 import com.book.core.book.application.result.NewBookDetailLookup;
+import com.book.core.book.application.result.NewBookDetailLookupResult;
 import com.book.core.book.application.result.NewBookImportOutcome;
-import java.time.LocalDate;
+import java.time.Duration;
+import java.util.concurrent.ThreadLocalRandom;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -17,45 +19,55 @@ import lombok.extern.slf4j.Slf4j;
 @UseCase
 @RequiredArgsConstructor
 public class FindNewBookDetailUseCase {
+    static final int MAX_ATTEMPTS = 2;
+    static final Duration BASE_DELAY = Duration.ofMillis(500);
+    static final Duration MAX_DELAY = Duration.ofSeconds(5);
     private final BookRepositoryPort books;
     private final NewBookCollector collector;
     private final NewBookDetailCallBudget budget;
-    private final NewBookLookupBackoff backoff;
+    private final NewBookRetryWait retryWait;
 
-    public NewBookDetailLookup findDetail(final String isbn13, final LocalDate today) {
+    public NewBookDetailLookupResult findDetail(final String isbn13) {
         if (books.existsByIsbn13(isbn13)) {
-            return NewBookImportOutcome.ALREADY_REGISTERED;
+            return new NewBookDetailLookupResult(NewBookImportOutcome.ALREADY_REGISTERED, 0);
         }
-        if (backoff.isWaiting(isbn13, today)) {
-            return NewBookImportOutcome.WAITING_RETRY;
-        }
-        if (!budget.tryAcquire()) {
-            return NewBookImportOutcome.BUDGET_EXHAUSTED;
-        }
-
-        try {
-            final var detail = collector.findDetail(isbn13);
-            if (detail.isEmpty()) {
-                backoff.deferMissingDetail(isbn13, today);
-                return NewBookImportOutcome.MISSING_DETAIL;
+        for (int attempt = 1;; attempt++) {
+            if (!budget.tryAcquire()) {
+                return new NewBookDetailLookupResult(NewBookImportOutcome.BUDGET_EXHAUSTED, attempt - 1);
             }
-            return new NewBookDetailFound(detail.orElseThrow());
-        } catch (final NewBookCollectorException exception) {
-            log.atInfo().addKeyValue("isbn13", isbn13).addKeyValue("reason", exception.reason())
-                .addKeyValue("externalCode", exception.externalCode())
-                .log("[BOOK] 신간 도서 상세 조회에 실패했습니다. isbn13={}, reason={}, externalCode={}", isbn13, exception.reason(),
-                    exception.externalCode());
-            return switch (exception.reason()) {
-                case RATE_LIMIT -> {
-                    budget.pauseAfterRateLimit();
-                    yield NewBookImportOutcome.RATE_LIMITED;
+            try {
+                return new NewBookDetailLookupResult(lookup(isbn13), attempt);
+            } catch (final NewBookCollectorException exception) {
+                log.atInfo().addKeyValue("isbn13", isbn13).addKeyValue("attempt", attempt).addKeyValue("reason", exception.reason())
+                    .addKeyValue("externalCode", exception.externalCode())
+                    .log("[BOOK] 신간 도서 상세 조회에 실패했습니다. isbn13={}, attempt={}, reason={}, externalCode={}", isbn13, attempt,
+                        exception.reason(), exception.externalCode());
+                switch (exception.reason()) {
+                    case REJECTED -> throw new NewBookDetailRejectedException(exception, attempt);
+                    case RATE_LIMIT -> {
+                        return new NewBookDetailLookupResult(NewBookImportOutcome.RATE_LIMITED, attempt);
+                    }
+                    case TEMPORARY -> {
+                        if (attempt >= MAX_ATTEMPTS) {
+                            return new NewBookDetailLookupResult(NewBookImportOutcome.LOOKUP_FAILED, attempt);
+                        }
+                        retryWait.await(jitteredDelay(attempt));
+                    }
                 }
-                case REJECTED -> throw exception;
-                case TEMPORARY -> {
-                    backoff.deferAfterFailure(isbn13, today);
-                    yield NewBookImportOutcome.LOOKUP_FAILED;
-                }
-            };
+            }
         }
+    }
+
+    private NewBookDetailLookup lookup(final String isbn13) {
+        final var detail = collector.findDetail(isbn13);
+        if (detail.isEmpty()) {
+            return NewBookImportOutcome.MISSING_DETAIL;
+        }
+        return new NewBookDetailFound(detail.orElseThrow());
+    }
+
+    static Duration jitteredDelay(final int attempt) {
+        final long ceilingMs = Math.min(MAX_DELAY.toMillis(), BASE_DELAY.toMillis() << (attempt - 1));
+        return Duration.ofMillis(ThreadLocalRandom.current().nextLong(ceilingMs + 1));
     }
 }

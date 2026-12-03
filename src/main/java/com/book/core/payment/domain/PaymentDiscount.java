@@ -3,7 +3,9 @@ package com.book.core.payment.domain;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.coupon.domain.enums.CouponType;
+import com.book.core.point.domain.PointAmount;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -25,6 +27,7 @@ public class PaymentDiscount {
         final Long useOwnedCouponId,
         final BigDecimal usePointAmount
     ) {
+        PointAmount.requireWhole(usePointAmount);
         this.useOwnedCouponId = useOwnedCouponId;
         this.usePointAmount = usePointAmount;
         if (useOwnedCouponId > 0) {
@@ -55,12 +58,15 @@ public class PaymentDiscount {
         final BigDecimal couponDiscountAmount = switch (couponType) {
             case NONE -> BigDecimal.ZERO;
             case FIXED_AMOUNT -> couponDiscount;
-            case PERCENT_RATE -> orderPrice.multiply(couponDiscount);
+            case PERCENT_RATE -> orderPrice.multiply(couponDiscount).setScale(0, RoundingMode.DOWN);
         };
         // NOTE: 미입력 usePoint=-1의 원값 계산은 참고 동작을 유지하기로 확정했다.
         final BigDecimal amount = orderPrice.subtract(couponDiscountAmount.add(usePointAmount));
         if (amount.compareTo(BigDecimal.ZERO) < 0) {
             throw new CoreException(ErrorCode.PAYMENT_INVALID_AMOUNT);
+        }
+        if (amount.stripTrailingZeros().scale() > 0) {
+            throw new CoreException(ErrorCode.INVALID_REQUEST);
         }
         return amount;
     }

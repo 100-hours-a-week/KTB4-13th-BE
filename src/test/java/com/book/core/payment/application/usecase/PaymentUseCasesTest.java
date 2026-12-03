@@ -119,6 +119,58 @@ class PaymentUseCasesTest {
     }
 
     @Test
+    void 결제_시도가_없는_기존_READY_결제는_첫_시도를_만들어_재시도한다() {
+        final Order order = order();
+        final Payment payment = payment(-1L);
+        when(lockOrder.execute("order")).thenReturn(order);
+        when(payments.findByOrderId(2L)).thenReturn(Optional.of(payment));
+        when(attempts.findLatestByPaymentId(3L)).thenReturn(Optional.empty());
+        when(attempts.save(any())).thenAnswer((final InvocationOnMock invocation) -> {
+            final PaymentAttempt attempt = invocation.getArgument(0);
+            ReflectionTestUtils.setField(attempt, "id", 4L);
+            return attempt;
+        });
+
+        final var result = new CreatePaymentUseCase(payments, attempts, lockOrder, reserve, operations).execute(order, 1L,
+            PaymentDiscount.EMPTY, "request-hash", "hash");
+        assertThat(result.paymentId()).isEqualTo(3L);
+        verify(reserve).execute(1L, 4L, BigDecimal.ZERO, 3L);
+    }
+
+    @Test
+    void 결제_시도가_없는_기존_결제에_진행중인_PG작업이_있으면_대기시킨다() {
+        final Order order = order();
+        when(lockOrder.execute("order")).thenReturn(order);
+        when(payments.findByOrderId(2L)).thenReturn(Optional.of(payment(-1L)));
+        when(attempts.findLatestByPaymentId(3L)).thenReturn(Optional.empty());
+        when(operations.existsPending("order")).thenReturn(true);
+
+        assertThatThrownBy(() -> new CreatePaymentUseCase(payments, attempts, lockOrder, reserve, operations).execute(order, 1L,
+            PaymentDiscount.EMPTY, "request-hash", "hash")).isInstanceOfSatisfying(CoreException.class,
+                (final CoreException e) -> assertThat(e.errorCode()).isEqualTo(ErrorCode.PG_PENDING));
+        verifyNoInteractions(reserve);
+    }
+
+    @Test
+    void 만료_시각이_없는_기존_주문은_결제를_만든다() {
+        final Order order = unreservedOrder();
+        when(lockOrder.execute("order")).thenReturn(order);
+        when(payments.save(any())).thenAnswer((final InvocationOnMock invocation) -> {
+            final Payment payment = invocation.getArgument(0);
+            ReflectionTestUtils.setField(payment, "id", 3L);
+            return payment;
+        });
+        when(attempts.save(any())).thenAnswer((final InvocationOnMock invocation) -> {
+            final PaymentAttempt attempt = invocation.getArgument(0);
+            ReflectionTestUtils.setField(attempt, "id", 4L);
+            return attempt;
+        });
+
+        assertThat(new CreatePaymentUseCase(payments, attempts, lockOrder, reserve, operations)
+            .execute(order, 1L, PaymentDiscount.EMPTY, "request-hash", "hash").paymentId()).isEqualTo(3L);
+    }
+
+    @Test
     void 다른_입력의_중복_생성과_기한_지난_주문은_거부한다() {
         final Order order = order();
         final Payment payment = payment(-1L);

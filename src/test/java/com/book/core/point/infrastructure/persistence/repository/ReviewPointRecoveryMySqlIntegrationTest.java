@@ -242,8 +242,13 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         }
     }
 
-    private void earnAfterStart(final long userId, final long referenceId, final String amount, final CountDownLatch ready,
-        final CountDownLatch start) throws InterruptedException {
+    private void earnAfterStart(
+        final long userId,
+        final long referenceId,
+        final String amount,
+        final CountDownLatch ready,
+        final CountDownLatch start
+    ) throws InterruptedException {
         ready.countDown();
         if (!start.await(10, TimeUnit.SECONDS)) {
             throw new IllegalStateException("동시 적립 시작 대기 시간이 초과되었습니다.");

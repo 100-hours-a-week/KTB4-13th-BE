@@ -25,8 +25,13 @@ public class PointRecovery extends BaseEntity {
     private BigDecimal originalAmount;
     private BigDecimal remainingAmount;
 
-    public PointRecovery(final Long userId, final PointType sourceType, final Long sourceReferenceId, final BigDecimal originalAmount,
-        final BigDecimal remainingAmount) {
+    public PointRecovery(
+        final Long userId,
+        final PointType sourceType,
+        final Long sourceReferenceId,
+        final BigDecimal originalAmount,
+        final BigDecimal remainingAmount
+    ) {
         if (userId == null || sourceType == null || sourceReferenceId == null || originalAmount == null || remainingAmount == null
             || originalAmount.signum() <= 0 || remainingAmount.signum() < 0 || remainingAmount.compareTo(originalAmount) > 0) {
             throw new IllegalArgumentException("미회수 포인트 정보가 올바르지 않습니다.");

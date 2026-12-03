@@ -18,8 +18,12 @@ public class SettlePointRecoveriesUseCase implements PointRecoverySettlementPort
     private final PointRecoveryRepositoryPort recoveries;
     private final PointHistoryRepositoryPort histories;
 
-    public void execute(final PointBalance balance, final BigDecimal availableAmount, final String sourceType,
-        final Long sourceReferenceId) {
+    public void execute(
+        final PointBalance balance,
+        final BigDecimal availableAmount,
+        final String sourceType,
+        final Long sourceReferenceId
+    ) {
         if (availableAmount.signum() <= 0) {
             return;
         }

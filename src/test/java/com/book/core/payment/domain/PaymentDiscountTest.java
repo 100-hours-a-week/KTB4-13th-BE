@@ -27,13 +27,16 @@ class PaymentDiscountTest {
     }
 
     @Test
-    void 상품가격이나_비율할인으로_최종금액이_소수이면_거절한다() {
+    void 상품가격으로_최종금액이_소수이면_거절한다() {
         assertThatThrownBy(() -> PaymentDiscount.EMPTY.paidAmount(new BigDecimal("10.50"))).isInstanceOfSatisfying(CoreException.class,
             (final CoreException e) -> assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
-        final PaymentCoupon coupon = new PaymentCoupon(10L, CouponType.PERCENT_RATE, new BigDecimal("0.15"), BigDecimal.ZERO);
+    }
+
+    @Test
+    void 비율할인액은_원_단위로_내림한다() {
+        final PaymentCoupon coupon = new PaymentCoupon(10L, CouponType.PERCENT_RATE, new BigDecimal("0.10"), BigDecimal.ZERO);
         final PaymentDiscount discount = new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, 10L, BigDecimal.ZERO);
-        assertThatThrownBy(() -> discount.paidAmount(BigDecimal.valueOf(11))).isInstanceOfSatisfying(CoreException.class,
-            (final CoreException e) -> assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
+        assertThat(discount.paidAmount(BigDecimal.valueOf(12345))).isEqualByComparingTo("11111");
     }
 
     @Test

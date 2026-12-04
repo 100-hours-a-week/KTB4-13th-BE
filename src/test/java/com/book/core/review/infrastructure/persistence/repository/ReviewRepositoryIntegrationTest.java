@@ -1,7 +1,10 @@
 package com.book.core.review.infrastructure.persistence.repository;
 
+import com.book.common.exception.CoreException;
+import com.book.common.exception.ErrorCode;
 import com.book.common.paging.Page;
 import com.book.core.review.application.result.ReviewItemResult;
+import com.book.core.review.application.usecase.ValidateReviewPolicyUseCase;
 import com.book.core.review.domain.ReviewContent;
 import com.book.core.review.domain.ReviewKey;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,7 +17,6 @@ import com.book.core.review.application.port.ReviewOrderItemRepositoryPort;
 import java.time.LocalDateTime;
 import com.book.core.review.domain.Review;
 import com.book.core.review.domain.ReviewTarget;
-import com.book.core.order.domain.OrderStatus;
 import com.book.common.paging.OffsetLimit;
 import com.book.core.review.domain.enums.ReviewTargetType;
 import java.util.ArrayList;
@@ -45,6 +47,9 @@ class ReviewRepositoryIntegrationTest {
 
     @Autowired
     ReviewOrderItemRepositoryPort reviewOrders;
+
+    @Autowired
+    ValidateReviewPolicyUseCase reviewPolicy;
 
     @Test
     void 소프트_삭제한_리뷰도_같은_구매_키로_다시_작성할_수_없다() {
@@ -164,8 +169,30 @@ class ReviewRepositoryIntegrationTest {
         markPaid(deleted, cutoff);
         jdbc.update("UPDATE order_item SET deleted_at = ? WHERE id = ?", cutoff, deleted);
 
-        assertThat(reviewOrders.findRecentOrderItemsForProduct(42L, 19801L, OrderStatus.PAID, cutoff)).containsExactly(eligible);
-        assertThat(reviewOrders.findRecentOrderItemsForProduct(99L, 19801L, OrderStatus.PAID, cutoff)).isEmpty();
+        assertThat(reviewOrders.findRecentOrderItemsForProduct(42L, 19801L, cutoff)).containsExactly(eligible);
+        assertThat(reviewOrders.findRecentOrderItemsForProduct(99L, 19801L, cutoff)).isEmpty();
+    }
+
+    @Test
+    void 부분_취소한_주문에서_구매_수량이_남은_상품만_리뷰를_작성할_수_있다() {
+        insertBook(19711L);
+        insertBook(19712L);
+        insertProduct(19811L, 19711L);
+        insertProduct(19812L, 19712L);
+        final Order order = Order.create(42L, "review_partial_refund", null);
+        order.addItem(19811L, "일부 수량 환불", null, "저자", new BigDecimal("20.00"), new BigDecimal("17.25"), 2);
+        order.addItem(19812L, "전량 환불", null, "저자", new BigDecimal("20.00"), new BigDecimal("17.25"), 1);
+        order.paid();
+        order.items().forEach(item -> item.cancel(1));
+        order.partialCanceled();
+        final Order savedOrder = orderRepository.save(order);
+
+        final var remainingTarget = new ReviewTarget(ReviewTargetType.PRODUCT, 19811L);
+        final var refundedTarget = new ReviewTarget(ReviewTargetType.PRODUCT, 19812L);
+        assertThat(reviewPolicy.validateNew(42L, remainingTarget))
+            .isEqualTo(new ReviewKey(42L, "ORDER_ITEM_" + savedOrder.items().getFirst().id()));
+        assertThatThrownBy(() -> reviewPolicy.validateNew(42L, refundedTarget)).isInstanceOfSatisfying(CoreException.class,
+            exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.REVIEW_HAS_NOT_ORDER));
     }
 
     private void markPaid(final Long orderItemId, final LocalDateTime paidAt) {

@@ -6,7 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.book.core.cart.application.usecase.DeleteCartItemsByProductsUseCase;
+import com.book.core.cart.application.usecase.DeletePurchasedCartItemsUseCase;
 import com.book.core.order.application.usecase.GetPaymentOrderUseCase;
 import com.book.core.order.domain.Order;
 import com.book.core.order.domain.OrderStatus;
@@ -25,7 +25,7 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 class PostProcessPaymentUseCaseTest {
     private final PaymentRepositoryPort payments = mock(PaymentRepositoryPort.class);
     private final GetPaymentOrderUseCase orders = mock(GetPaymentOrderUseCase.class);
-    private final DeleteCartItemsByProductsUseCase carts = mock(DeleteCartItemsByProductsUseCase.class);
+    private final DeletePurchasedCartItemsUseCase carts = mock(DeletePurchasedCartItemsUseCase.class);
     private final PostProcessPaymentUseCase post = new PostProcessPaymentUseCase(payments, orders, carts);
 
     @Test
@@ -43,7 +43,7 @@ class PostProcessPaymentUseCaseTest {
     }
 
     @Test
-    void 장바구니_충돌은_한_번만_시도하고_기존_실패_처리로_종료한다() {
+    void 장바구니_차감이_끝내_실패해도_호출자에게_전파하지_않는다() {
         final Payment payment =
             new Payment(1L, 2L, BigDecimal.TEN, -1L, BigDecimal.ZERO, BigDecimal.ZERO, 99L, BigDecimal.TEN, PaymentState.READY);
         payment.success("test-key", PaymentMethod.CARD, "test");

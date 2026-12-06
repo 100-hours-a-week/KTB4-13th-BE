@@ -62,7 +62,8 @@ public class CreatePaymentUseCase {
             payment.prepareRetry(payerUserId, discount);
         } else {
             payment = payments.save(new Payment(locked.userId(), locked.id(), locked.totalPrice(), discount.useOwnedCouponId(),
-                discount.couponDiscount(), discount.usePoint(), payerUserId, discount.paidAmount(locked.totalPrice()), PaymentState.READY));
+                discount.couponDiscountAmount(locked.totalPrice()), discount.usePoint(), payerUserId,
+                discount.paidAmount(locked.totalPrice()), PaymentState.READY));
         }
         final String pgOrderId = "payment_" + UUID.randomUUID().toString().replace("-", "");
         final PaymentAttempt attempt = attempts.save(new PaymentAttempt(payment.id(), locked.key(), pgOrderId, requestHash, inputHash));

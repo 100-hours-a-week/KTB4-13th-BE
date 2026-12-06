@@ -87,7 +87,7 @@ public class Payment extends BaseEntity {
         }
         this.payerUserId = payerUserId;
         this.ownedCouponId = discount.useOwnedCouponId();
-        this.couponDiscount = discount.couponDiscount();
+        this.couponDiscount = discount.couponDiscountAmount(originAmount);
         this.usedPoint = discount.usePoint();
         this.paidAmount = discount.paidAmount(originAmount);
     }

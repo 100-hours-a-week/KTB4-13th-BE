@@ -72,7 +72,7 @@ class CancelUseCasesTest {
         assertThat(balance.cancellablePaidAmount()).isEqualByComparingTo("0");
         verify(coupons).execute(10L);
         verify(earn).execute(1L, PointType.PAYMENT, 3L, BigDecimal.valueOf(1200));
-        verify(deduct).execute(1L, PointType.PAYMENT, 3L, PointAmount.PAYMENT);
+        verify(deduct).reclaim(1L, PointType.PAYMENT, 3L, PointAmount.PAYMENT);
         final ArgumentCaptor<Cancel> capture = ArgumentCaptor.forClass(Cancel.class);
         verify(cancels).save(capture.capture());
         assertThat(capture.getValue().type()).isEqualTo(CancelType.ALL);
@@ -108,7 +108,7 @@ class CancelUseCasesTest {
             new com.book.core.payment.application.result.CanceledPaymentResult("cancel-key", pgCanceledAt));
         assertThat(order.status()).isEqualTo(OrderStatus.PARTIAL_CANCELED);
         assertThat(order.items().getFirst().canceledQuantity()).isEqualTo(1);
-        verify(deduct).execute(1L, PointType.PAYMENT, 3L, PointAmount.PAYMENT);
+        verify(deduct).reclaim(1L, PointType.PAYMENT, 3L, PointAmount.PAYMENT);
         verifyNoInteractions(coupons, earn);
         final ArgumentCaptor<Cancel> capture = ArgumentCaptor.forClass(Cancel.class);
         verify(cancels).save(capture.capture());

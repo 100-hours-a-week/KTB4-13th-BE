@@ -113,7 +113,7 @@ class ReviewServiceTest {
         final var order = inOrder(deleteReview, historyRecorder, deductPoint);
         order.verify(deleteReview).execute(42L, 801L);
         order.verify(historyRecorder).record(801L, ReviewEventType.DELETE);
-        order.verify(deductPoint).execute(42L, PointType.REVIEW, 801L, BigDecimal.valueOf(1000));
+        order.verify(deductPoint).reclaim(42L, PointType.REVIEW, 801L, BigDecimal.valueOf(1000));
         verifyNoInteractions(earnPoint);
     }
 

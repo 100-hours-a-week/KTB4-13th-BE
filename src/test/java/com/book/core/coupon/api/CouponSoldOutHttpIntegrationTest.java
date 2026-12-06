@@ -153,11 +153,14 @@ class CouponSoldOutHttpIntegrationTest {
             """, productId, productId);
         jdbc.update("INSERT INTO coupon_target (coupon_id, target_type, target_id) VALUES (?, 'PRODUCT', ?)", couponId, productId);
         points.save(new PointBalance(userId));
+        jdbc.update("INSERT INTO product_inventory (product_id, on_hand_quantity, reserved_quantity) VALUES (?, 10, 1)", productId);
         final Order order = Order.create(userId, "coupon-expiry-boundary", null);
+        order.reserveUntil(java.time.LocalDateTime.now().plusMinutes(10));
         order.addItem(productId, "책", "", "저자", BigDecimal.valueOf(10000), BigDecimal.valueOf(10000), 1);
         orders.save(order);
 
-        mvc.perform(post("/api/v1/payments").header(HttpHeaders.AUTHORIZATION, token).contentType("application/json").content("""
+        mvc.perform(post("/api/v1/payments").header(HttpHeaders.AUTHORIZATION, token).header("Idempotency-Key", "coupon-expiry-boundary")
+            .contentType("application/json").content("""
             {"orderKey":"%s","useOwnedCouponId":%d,"usePoint":0}
             """.formatted(order.key(), ownedCouponId))).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("E5000"));
     }

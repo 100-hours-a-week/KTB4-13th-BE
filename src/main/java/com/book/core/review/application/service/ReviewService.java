@@ -69,7 +69,7 @@ public class ReviewService {
         final Long reviewId = deleteReviewUseCase.execute(command.userId(), command.reviewId());
         historyRecorder.record(reviewId, ReviewEventType.DELETE);
         final ReviewProcessResult result = new ReviewProcessResult(reviewId, ReviewFormat.TEXT);
-        deductPointUseCase.execute(command.userId(), PointType.REVIEW, result.id(), result.pointAmount());
+        deductPointUseCase.reclaim(command.userId(), PointType.REVIEW, result.id(), result.pointAmount());
         return result.id();
     }
 }

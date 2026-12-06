@@ -5,7 +5,6 @@ import java.util.Collection;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.OptimisticLockingFailureException;
 
-/** 결제 후 구매 상품을 장바구니에서 빼고, 동시 장바구니 쓰기와 버전이 충돌하면 새 트랜잭션으로 다시 시도합니다. */
 @UseCase
 @RequiredArgsConstructor
 public class DeletePurchasedCartItemsUseCase {

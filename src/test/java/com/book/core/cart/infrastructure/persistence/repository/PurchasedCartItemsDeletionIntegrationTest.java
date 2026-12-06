@@ -42,7 +42,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
-/** 결제 후처리의 장바구니 차감이 사용자의 동시 장바구니 쓰기와 겹쳐도 구매 상품을 빼는지 실제 MySQL 잠금으로 확인합니다. */
 @SpringBootTest
 @ActiveProfiles({"test", "mysql-test"})
 @Testcontainers
@@ -106,7 +105,6 @@ class PurchasedCartItemsDeletionIntegrationTest {
         assertThat(awaitDeleted(itemId)).as("구매 상품이 장바구니에서 빠졌는지").isTrue();
     }
 
-    /** 장바구니(userId+1), 구매 상품(userId+2), 장바구니 항목(userId+3)을 만들고 그 상품의 결제 완료 주문을 준비합니다. */
     private long prepareCartWithPurchasedItem(final long userId) {
         final long cartId = userId + 1;
         final long productId = userId + 2;
@@ -126,7 +124,6 @@ class PurchasedCartItemsDeletionIntegrationTest {
         return itemId;
     }
 
-    /** 사용자 쓰기가 Cart 행 잠금을 쥔 채 커밋을 미루는 동안 결제 후처리가 그 잠금을 기다리게 한 뒤 사용자 쓰기를 커밋합니다. */
     private void holdCartThenPostProcess(final Runnable userWrite, final long userId) throws Exception {
         final CountDownLatch written = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
@@ -150,10 +147,6 @@ class PurchasedCartItemsDeletionIntegrationTest {
         }
     }
 
-    /**
-     * Cart 버전 갱신 UPDATE를 실행 중인 연결 수를 셉니다. 사용자 쓰기는 커밋 대기 중이라 유휴 상태이므로 실행 중인 UPDATE는 잠금을 기다리는 요청입니다. 테스트
-     * 계정에는 PROCESS 권한이 없어 root로 조회합니다.
-     */
     private static int cartLockWaits() {
         try (final Connection connection = DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword());
             final Statement statement = connection.createStatement();
@@ -168,7 +161,6 @@ class PurchasedCartItemsDeletionIntegrationTest {
         }
     }
 
-    /** 비동기 결제 후처리가 끝날 시간을 준 뒤 삭제 여부를 확인합니다. */
     private boolean awaitDeleted(final long itemId) {
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (!isDeleted(itemId) && System.nanoTime() < deadline) {

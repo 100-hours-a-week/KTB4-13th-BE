@@ -19,6 +19,7 @@ import com.book.core.onboarding.application.port.ProfileHistoryRepositoryPort;
 import com.book.core.order.application.port.OrderRepositoryPort;
 import com.book.core.order.domain.Order;
 import com.book.core.order.domain.OrderStatus;
+import com.book.core.payment.application.port.PaymentAttemptRepositoryPort;
 import com.book.core.payment.application.port.PaymentRepositoryPort;
 import com.book.core.payment.application.result.ApprovedPaymentResult;
 import com.book.core.payment.application.usecase.CompletePaymentUseCase;
@@ -54,6 +55,8 @@ class CancelIntegrationTest {
     private OrderRepositoryPort orders;
     @Autowired
     private PaymentRepositoryPort payments;
+    @Autowired
+    private PaymentAttemptRepositoryPort attempts;
     @Autowired
     private CreatePaymentUseCase createPayment;
     @Autowired
@@ -162,12 +165,15 @@ class CancelIntegrationTest {
         orders.save(order);
         final PaymentCoupon coupon = new PaymentCoupon(ownedCouponId, CouponType.PERCENT_RATE, new BigDecimal("0.10"),
             BigDecimal.valueOf(75000));
-        createPayment.execute(order, userId, new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, ownedCouponId, BigDecimal.ZERO));
+        final String requestHash = UUID.randomUUID().toString();
+        createPayment.execute(order, userId, new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, ownedCouponId, BigDecimal.ZERO),
+            requestHash, requestHash);
         final Payment payment = payments.findByOrderId(order.id()).orElseThrow();
         assertThat(payment.couponDiscount()).isEqualByComparingTo("10000");
         assertThat(payment.paidAmount()).isEqualByComparingTo("90000");
 
-        completePayment.execute(order.key(), new ApprovedPaymentResult("test-percent-pg", PaymentMethod.CARD, "test"));
+        final Long attemptId = attempts.findByRequestHash(requestHash).orElseThrow().id();
+        completePayment.execute(order.key(), attemptId, new ApprovedPaymentResult("test-percent-pg", PaymentMethod.CARD, "test"));
         assertThat(balances.findByOrderId(order.id()).orElseThrow().cancellableCouponAmount()).isEqualByComparingTo("10000");
         assertThat(jdbc.queryForObject("select coupon_amount from transaction_history where order_id = ? and type = 'PAYMENT'",
             BigDecimal.class, order.id())).isEqualByComparingTo("10000");

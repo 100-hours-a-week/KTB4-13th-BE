@@ -69,7 +69,7 @@ public class PartialCancelPaymentUseCase {
         }
 
         if (cancelRepository.countByOrderId(order.id()) == 0L) {
-            deductPointUseCase.execute(payment.userId(), PointType.PAYMENT, payment.id(), PointAmount.PAYMENT);
+            deductPointUseCase.reclaim(payment.userId(), PointType.PAYMENT, payment.id(), PointAmount.PAYMENT);
         }
         cancelBalance.cancel(calculated.paidAmount(), calculated.pointAmount(), calculated.couponAmount());
         final Cancel cancel = cancelRepository.save(new Cancel(payment.userId(), CancelType.PARTIAL, payment.orderId(),

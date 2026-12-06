@@ -24,6 +24,9 @@ import com.book.core.order.application.usecase.ExpireOrderUseCase;
 import com.book.core.order.domain.Order;
 import com.book.core.order.domain.OrderStatus;
 import com.book.core.payment.application.command.ApprovePaymentCommand;
+import com.book.core.payment.application.command.CreatePaymentCommand;
+import com.book.core.payment.application.command.FailPaymentCommand;
+import com.book.core.payment.application.port.PaymentAttemptRepositoryPort;
 import com.book.core.payment.application.port.PaymentRepositoryPort;
 import com.book.core.payment.application.port.PaymentHistoryRepositoryPort;
 import com.book.core.payment.application.result.ApprovedPaymentResult;
@@ -32,9 +35,11 @@ import com.book.core.payment.application.usecase.CompletePaymentUseCase;
 import com.book.core.payment.application.usecase.GetPgOperationUseCase;
 import com.book.core.payment.application.usecase.PostProcessPaymentUseCase;
 import com.book.core.payment.domain.Payment;
+import com.book.core.payment.domain.PaymentAttempt;
 import com.book.core.payment.domain.enums.PaymentMethod;
 import com.book.core.payment.domain.enums.PaymentState;
 import com.book.core.point.application.port.PointBalanceRepositoryPort;
+import com.book.core.point.application.usecase.ReservePaymentPointsUseCase;
 import com.book.core.point.domain.PointBalance;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -43,6 +48,7 @@ import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -106,6 +112,10 @@ class TossPaymentRecoveryIntegrationTest {
     @Autowired
     private PaymentRepositoryPort paymentRepository;
     @Autowired
+    private PaymentAttemptRepositoryPort paymentAttempts;
+    @Autowired
+    private ReservePaymentPointsUseCase reservePoints;
+    @Autowired
     private OrderRepositoryPort orders;
     @Autowired
     private CancelBalanceRepositoryPort balances;
@@ -129,9 +139,42 @@ class TossPaymentRecoveryIntegrationTest {
     private ExpireOrderUseCase expireOrder;
 
     @Test
+    void 동일_잔액을_요청한_두_결제_중_첫_시도만_예약한다() {
+        final Fixture seed = fixture(false, 1);
+        final long userId = seed.order().userId();
+        final Order firstOrder = checkoutOrderForReservation(userId);
+        final Order secondOrder = checkoutOrderForReservation(userId);
+        final var first = new com.book.core.payment.application.command.CreatePaymentCommand(
+            userId, firstOrder.key(), -1L, new BigDecimal("15000"), "reservation-first");
+        final var second = new com.book.core.payment.application.command.CreatePaymentCommand(
+            userId, secondOrder.key(), -1L, new BigDecimal("15000"), "reservation-second");
+        final var reserved = payments.create(first);
+        assertThat(payments.create(first)).isEqualTo(reserved);
+        assertThatThrownBy(() -> payments.create(second)).isInstanceOfSatisfying(CoreException.class,
+            error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.POINT_EXCEEDS_BALANCE));
+
+        final PointBalance balance = points.findByUserId(userId).orElseThrow();
+        assertThat(balance.balance()).isEqualByComparingTo("20000");
+        assertThat(balance.reserved()).isEqualByComparingTo("15000");
+        assertThat(balance.available()).isEqualByComparingTo("5000");
+        assertThat(paymentRepository.findByOrderId(secondOrder.id())).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_reservation WHERE user_id = ? AND amount > 0", Long.class, userId))
+            .isEqualTo(1L);
+        assertThat(seed.pg().approvals).isZero();
+    }
+
+    private Order checkoutOrderForReservation(final long userId) {
+        return new TransactionTemplate(transactions).execute(status -> {
+            final Order order = Order.create(userId, "pg-order-" + UUID.randomUUID(), null);
+            order.addItem(2000000 + userId, "PG 상품", "", "저자", new BigDecimal("10000"), new BigDecimal("10000"), 3);
+            return orders.save(order);
+        });
+    }
+
+    @Test
     void 승인전_카드정보가_없어도_승인후_주문과_결제를_완료한다() {
         final Fixture fixture = fixture(false, 1);
-        final var command = new ApprovePaymentCommand(fixture.order().key(), fixture.key(), fixture.pg().total);
+        final var command = new ApprovePaymentCommand(fixture.pgOrderId(), fixture.key(), fixture.pg().total);
 
         final Long paymentId = payments.success(command);
 
@@ -153,7 +196,8 @@ class TossPaymentRecoveryIntegrationTest {
     void 결제완료_트랜잭션이_롤백되면_추천_프로필_갱신_작업도_롤백된다() {
         final Fixture fixture = fixture(false, 1);
         new TransactionTemplate(transactions).executeWithoutResult((final var status) -> {
-            completePayment.execute(fixture.order().key(), new ApprovedPaymentResult(fixture.key(), PaymentMethod.CARD, "12345678"));
+            completePayment.execute(fixture.order().key(), attemptId(fixture),
+                new ApprovedPaymentResult(fixture.key(), PaymentMethod.CARD, "12345678"));
             assertThat(profileJobs(fixture)).isEqualTo(1L);
             status.setRollbackOnly();
         });
@@ -172,7 +216,7 @@ class TossPaymentRecoveryIntegrationTest {
         final Fixture fixture = fixture(false, 1);
         fixture.pg().cardlessEasyPay = true;
         fixture.pg().paid = alreadyApproved;
-        final ApprovePaymentCommand command = new ApprovePaymentCommand(fixture.order().key(), fixture.key(), fixture.pg().total);
+        final ApprovePaymentCommand command = new ApprovePaymentCommand(fixture.pgOrderId(), fixture.key(), fixture.pg().total);
 
         final Long paymentId = payments.success(command);
 
@@ -192,9 +236,9 @@ class TossPaymentRecoveryIntegrationTest {
     @Test
     void 승인_성공후_DB실패는_요청을_보존하고_조회로_내부_반영을_복구한다() {
         final Fixture fixture = fixture(false, 1);
-        final var command = new ApprovePaymentCommand(fixture.order().key(), fixture.key(), fixture.pg().total);
+        final var command = new ApprovePaymentCommand(fixture.pgOrderId(), fixture.key(), fixture.pg().total);
         doThrow(new CoreException(ErrorCode.STORAGE_FAILURE)).doCallRealMethod().when(completePayment).execute(eq(fixture.order().key()),
-            any());
+            any(), any());
         assertThatThrownBy(() -> payments.success(command)).isInstanceOf(CoreException.class);
         assertThat(fixture.pg().approvals).isEqualTo(1);
         assertThat(pending(fixture)).isEqualTo(1L);
@@ -213,9 +257,31 @@ class TossPaymentRecoveryIntegrationTest {
     }
 
     @Test
+    void 승인_작업이_없는_실패_콜백은_예약을_해제하고_새_결제_시도를_허용한다() {
+        final Fixture fixture = fixture(false, 1, new BigDecimal("1200"));
+        final long userId = fixture.order().userId();
+        payments.fail(userId, new FailPaymentCommand(fixture.pgOrderId(), "FAIL", "test failure"));
+        assertThat(points.findByUserId(userId).orElseThrow().reserved()).isEqualByComparingTo("0");
+
+        final var nextCommand = new com.book.core.payment.application.command.CreatePaymentCommand(
+            userId, fixture.order().key(), -1L, new BigDecimal("1200"), "new-checkout");
+        final var next = payments.create(nextCommand);
+        assertThat(next.pgOrderId()).isNotEqualTo(fixture.pgOrderId());
+        assertThat(payments.create(nextCommand)).isEqualTo(next);
+        assertThat(points.findByUserId(userId).orElseThrow().reserved()).isEqualByComparingTo("1200");
+
+        final var stale = new ApprovePaymentCommand(fixture.pgOrderId(), fixture.key(), fixture.pg().total);
+        assertThatThrownBy(() -> payments.successForUser(userId, stale)).isInstanceOf(CoreException.class);
+        assertThat(fixture.pg().approvals).isZero();
+        assertThat(points.findByUserId(userId).orElseThrow().reserved()).isEqualByComparingTo("1200");
+    }
+
+    @Test
     void 전체취소_성공후_DB실패는_같은_PG키로_취소결과를_복구한다() {
         final Fixture fixture = fixture(true, 1);
-        final var command = new CancelCommand(fixture.order().userId(), new CancelAction(fixture.order().key()), "full-request");
+        final long userId = fixture.order().userId();
+        reservePoints.execute(userId, 9000000L + userId, new BigDecimal("20000"), 9000000L + userId);
+        final var command = new CancelCommand(userId, new CancelAction(fixture.order().key()), "full-request");
         doThrow(new CoreException(ErrorCode.STORAGE_FAILURE)).doCallRealMethod().when(completeCancel).execute(any(), any());
         assertThatThrownBy(() -> cancels.cancel(command)).isInstanceOf(CoreException.class);
         assertThat(fixture.pg().refunds).isEqualTo(1);
@@ -224,6 +290,8 @@ class TossPaymentRecoveryIntegrationTest {
         assertThat(cancels.cancel(command)).isEqualTo(id);
         assertThat(fixture.pg().refunds).isEqualTo(1);
         assertThat(pending(fixture)).isZero();
+        assertThat(points.findByUserId(userId).orElseThrow().balance()).isEqualByComparingTo("18000");
+        assertThat(points.findByUserId(userId).orElseThrow().reserved()).isEqualByComparingTo("20000");
         assertThat(jdbc.queryForObject("select external_cancel_key from `cancel` where id = ?", String.class, id)).isEqualTo("cancel-1");
     }
 
@@ -302,14 +370,16 @@ class TossPaymentRecoveryIntegrationTest {
     void 만료된_PG승인은_거절로_기록하고_새_결제키의_승인을_허용한다() {
         final Fixture fixture = fixture(false, 1);
         fixture.pg().terminalState = "EXPIRED";
-        final var failed = new ApprovePaymentCommand(fixture.order().key(), fixture.key(), fixture.pg().total);
+        final var failed = new ApprovePaymentCommand(fixture.pgOrderId(), fixture.key(), fixture.pg().total);
         assertThatThrownBy(() -> payments.success(failed)).isInstanceOfSatisfying(CoreException.class,
             error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.PG_REJECTED));
         assertThat(pending(fixture)).isZero();
+        final var retry = payments.create(new CreatePaymentCommand(fixture.order().userId(), fixture.order().key(), -1L, BigDecimal.ZERO,
+            "payment-retry-" + UUID.randomUUID()));
         final String newKey = "pg-" + UUID.randomUUID();
-        final GatewayPayment replacement = new GatewayPayment(fixture.order().key(), newKey, fixture.pg().total, false);
+        final GatewayPayment replacement = new GatewayPayment(retry.pgOrderId(), newKey, fixture.pg().total, false);
         gateway.put(newKey, replacement);
-        payments.success(new ApprovePaymentCommand(fixture.order().key(), newKey, fixture.pg().total));
+        payments.success(new ApprovePaymentCommand(retry.pgOrderId(), newKey, fixture.pg().total));
         assertThat(replacement.approvals).isEqualTo(1);
         assertThat(fixture.pg().approvals).isZero();
     }
@@ -337,12 +407,41 @@ class TossPaymentRecoveryIntegrationTest {
     }
 
     @Test
-    void 예약_만료_시각이_지나도_CREATED면_결제한다() {
-        final var fixture = reservedFixture(3);
-        expireNow(fixture);
-        payments.success(approval(fixture));
+    void 승인_응답이_유실되어도_예약을_유지하고_주문_기한_후_한번만_확정한다() {
+        final var fixture = reservedFixture(new BigDecimal("5000"), 3);
+        final long userId = fixture.fixture().order().userId();
+        final var command = approval(fixture);
+        fixture.fixture().pg().dropApprovalResponse = true;
+
+        assertThatThrownBy(() -> payments.success(command)).isInstanceOfSatisfying(CoreException.class,
+            error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.PG_UNAVAILABLE));
+        jdbc.update("UPDATE orders SET expires_at = ? WHERE id = ?", LocalDateTime.now(), fixture.fixture().order().id());
+        expirationScheduler.expireOrders();
+        assertThat(orderStatus(fixture)).isEqualTo("CREATED");
+        assertThat(points.findByUserId(userId).orElseThrow().reserved()).isEqualByComparingTo("5000");
+        jdbc.update("UPDATE pg_operation SET review_required = true WHERE order_key = ?", fixture.fixture().order().key());
+
+        final Long paymentId = payments.success(command);
+
+        assertThat(payments.success(command)).isEqualTo(paymentId);
+        assertThat(fixture.fixture().pg().approvals).isEqualTo(1);
         assertThat(orderStatus(fixture)).isEqualTo("PAID");
+        assertThat(points.findByUserId(userId).orElseThrow().balance()).isEqualByComparingTo("17000");
         assertInventory(fixture.productIds().getFirst(), 7, 0);
+    }
+
+    @Test
+    void 새_결제에서_승인_작업을_시작하지_않은_주문이_만료되면_포인트와_재고를_해제한다() {
+        final var fixture = reservedFixture(new BigDecimal("5000"), 3);
+        final long userId = fixture.fixture().order().userId();
+        expireNow(fixture);
+
+        expirationScheduler.expireOrders();
+
+        assertThat(orderStatus(fixture)).isEqualTo("EXPIRED");
+        assertThat(points.findByUserId(userId).orElseThrow().available()).isEqualByComparingTo("20000");
+        assertInventory(fixture.productIds().getFirst(), 10, 0);
+        assertThat(fixture.fixture().pg().approvals).isZero();
     }
 
     @Test
@@ -411,7 +510,6 @@ class TossPaymentRecoveryIntegrationTest {
     @Test
     void 결제가_주문_락을_먼저_획득하면_만료는_대기_후_재고를_해제하지_않는다() throws Exception {
         final var fixture = reservedFixture(3);
-        expireNow(fixture);
         final CountDownLatch locked = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
         final AtomicLong blocker = new AtomicLong();
@@ -474,7 +572,7 @@ class TossPaymentRecoveryIntegrationTest {
                 assertOrderLockWaiting(blocker.get());
                 release.countDown();
                 expiration.get(20, TimeUnit.SECONDS);
-                assertThat(payment.get(20, TimeUnit.SECONDS)).isEqualTo(ErrorCode.ORDER_ALREADY_PAID);
+                assertThat(payment.get(20, TimeUnit.SECONDS)).isEqualTo(ErrorCode.PG_REVIEW_REQUIRED);
                 assertThat(fixture.fixture().pg().approvals).isZero();
                 assertThat(orderStatus(fixture)).isEqualTo("EXPIRED");
                 assertThat(paymentRepository.findByOrderId(fixture.fixture().order().id()).orElseThrow().state())
@@ -509,6 +607,10 @@ class TossPaymentRecoveryIntegrationTest {
     }
 
     private ReservedFixture reservedFixture(final int... quantities) {
+        return reservedFixture(BigDecimal.ZERO, quantities);
+    }
+
+    private ReservedFixture reservedFixture(final BigDecimal usedPoint, final int... quantities) {
         final long userId = users.incrementAndGet();
         jdbc.update("INSERT INTO users (id, nickname) VALUES (?, ?)", userId, "inventory" + userId);
         jdbc.update("INSERT INTO carts (user_id) VALUES (?)", userId);
@@ -530,18 +632,27 @@ class TossPaymentRecoveryIntegrationTest {
             orderService.createOrder(new com.book.core.order.application.command.CreateOrderCommand(userId, items)).orderKey();
         final Order order = orders.findActiveOrderByKey(orderKey).orElseThrow();
         final String key = "pg-" + UUID.randomUUID();
-        final GatewayPayment pg = new GatewayPayment(orderKey, key, order.totalPrice(), false);
+        final String pgOrderId = "pg-attempt-" + UUID.randomUUID();
+        final BigDecimal paidAmount = order.totalPrice().subtract(usedPoint);
+        final GatewayPayment pg = new GatewayPayment(pgOrderId, key, paidAmount, false);
         gateway.put(key, pg);
         new TransactionTemplate(transactions).executeWithoutResult((final var status) -> {
-            paymentRepository.save(new Payment(userId, order.id(), order.totalPrice(), -1L, BigDecimal.ZERO, BigDecimal.ZERO, userId,
-                order.totalPrice(), PaymentState.READY));
+            final Payment payment = paymentRepository.save(new Payment(userId, order.id(), order.totalPrice(), -1L, BigDecimal.ZERO,
+                usedPoint, userId, paidAmount, PaymentState.READY));
             points.save(new PointBalance(null, userId, new BigDecimal("20000")));
+            final PaymentAttempt attempt = paymentAttempts.save(
+                new PaymentAttempt(payment.id(), orderKey, pgOrderId, "request-" + UUID.randomUUID(), "input-" + UUID.randomUUID()));
+            reservePoints.execute(userId, attempt.id(), usedPoint, payment.id());
         });
-        return new ReservedFixture(new Fixture(order, key, pg), productIds);
+        return new ReservedFixture(new Fixture(order, key, pgOrderId, pg), productIds);
     }
 
     private ApprovePaymentCommand approval(final ReservedFixture fixture) {
-        return new ApprovePaymentCommand(fixture.fixture().order().key(), fixture.fixture().key(), fixture.fixture().pg().total);
+        return new ApprovePaymentCommand(fixture.fixture().pgOrderId(), fixture.fixture().key(), fixture.fixture().pg().total);
+    }
+
+    private Long attemptId(final Fixture fixture) {
+        return jdbc.queryForObject("SELECT id FROM payment_attempt WHERE pg_order_id = ?", Long.class, fixture.pgOrderId());
     }
 
     private String orderStatus(final ReservedFixture fixture) {
@@ -586,6 +697,10 @@ class TossPaymentRecoveryIntegrationTest {
     }
 
     private Fixture fixture(final boolean paid, final int quantity) {
+        return fixture(paid, quantity, BigDecimal.ZERO);
+    }
+
+    private Fixture fixture(final boolean paid, final int quantity, final BigDecimal usedPoint) {
         final long userId = users.incrementAndGet();
         jdbc.update("INSERT INTO users (id, nickname) VALUES (?, ?)", userId, "pg-test-" + userId);
         final long productId = 2000000 + userId;
@@ -593,32 +708,49 @@ class TossPaymentRecoveryIntegrationTest {
             + "VALUES (?, 'PG 테스트', '저자', '출판사', '소설', '2026-01-01')", productId);
         jdbc.update("INSERT INTO products (id, book_id, name, sale_price, discounted_price, cost_price, stock_quantity) "
             + "VALUES (?, ?, 'PG 상품', 10000, 10000, 0, 10)", productId, productId);
+        if (!paid) {
+            jdbc.update("INSERT INTO product_inventory (product_id, on_hand_quantity, reserved_quantity) VALUES (?, 10, ?)",
+                productId, quantity);
+        }
         return new TransactionTemplate(transactions).execute(status -> {
             final Order order = Order.create(userId, "pg-order-" + UUID.randomUUID(), null);
+            order.reserveUntil(LocalDateTime.now().plusMinutes(10));
             order.addItem(productId, "PG 상품", "", "저자", new BigDecimal("10000"), new BigDecimal("10000"), quantity);
             if (paid) {
                 order.paid();
             }
             orders.save(order);
             final String key = "pg-" + UUID.randomUUID();
-            final GatewayPayment pg = new GatewayPayment(order.key(), key, order.totalPrice(), paid);
+            final String pgOrderId;
+            if (paid) {
+                pgOrderId = order.key();
+            } else {
+                pgOrderId = "pg-attempt-" + UUID.randomUUID();
+            }
+            final BigDecimal paidAmount = order.totalPrice().subtract(usedPoint);
+            final GatewayPayment pg = new GatewayPayment(pgOrderId, key, paidAmount, paid);
             gateway.put(key, pg);
-            final Payment payment = new Payment(userId, order.id(), order.totalPrice(), -1L, BigDecimal.ZERO, BigDecimal.ZERO, userId,
-                order.totalPrice(), PaymentState.READY);
+            final Payment payment = new Payment(userId, order.id(), order.totalPrice(), -1L, BigDecimal.ZERO, usedPoint, userId, paidAmount,
+                PaymentState.READY);
             if (paid) {
                 payment.success(key, PaymentMethod.CARD, "12345678");
             }
             paymentRepository.save(payment);
             points.save(new PointBalance(null, userId, new BigDecimal("20000")));
+            if (!paid) {
+                final PaymentAttempt attempt = paymentAttempts.save(
+                    new PaymentAttempt(payment.id(), order.key(), pgOrderId, "request-" + UUID.randomUUID(), "input-" + UUID.randomUUID()));
+                reservePoints.execute(userId, attempt.id(), usedPoint, payment.id());
+            }
             if (paid) {
                 balances.save(new CancelBalance(order.id(), order.totalPrice(), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                     BigDecimal.ZERO, BigDecimal.ZERO));
             }
-            return new Fixture(order, key, pg);
+            return new Fixture(order, key, pgOrderId, pg);
         });
     }
 
-    private record Fixture(Order order, String key, GatewayPayment pg) {
+    private record Fixture(Order order, String key, String pgOrderId, GatewayPayment pg) {
     }
 
     private record CancelAttempt(Long resultId, ErrorCode errorCode) {
@@ -650,6 +782,11 @@ class TossPaymentRecoveryIntegrationTest {
             final GatewayPayment pg = gateway.get(input.path("paymentKey").asText());
             pg.paid = true;
             pg.approvals++;
+            if (pg.dropApprovalResponse) {
+                pg.dropApprovalResponse = false;
+                exchange.close();
+                return;
+            }
             respond(exchange, 200, pg.json());
             return;
         }
@@ -707,6 +844,7 @@ class TossPaymentRecoveryIntegrationTest {
         private int approvals;
         private int refunds;
         private volatile boolean dropResponse;
+        private volatile boolean dropApprovalResponse;
         private final Map<String, String> cached = new ConcurrentHashMap<>();
         private final ArrayList<String> cancellations = new ArrayList<>();
 

@@ -22,6 +22,21 @@ public class DeductPointUseCase {
 
     @Transactional
     public void execute(final Long userId, final PointType type, final Long referenceId, final BigDecimal amount) {
+        deduct(userId, type, referenceId, amount, false);
+    }
+
+    @Transactional
+    public void reclaim(final Long userId, final PointType type, final Long referenceId, final BigDecimal amount) {
+        deduct(userId, type, referenceId, amount, true);
+    }
+
+    private void deduct(
+        final Long userId,
+        final PointType type,
+        final Long referenceId,
+        final BigDecimal amount,
+        final boolean reclaim
+    ) {
         if (amount.compareTo(BigDecimal.ZERO) == 0) {
             log.atDebug().addKeyValue("referenceId", referenceId).log("[POINT] 금액이 0이어서 포인트 차감을 생략합니다. type={}, referenceId={}", type,
                 referenceId);
@@ -32,7 +47,11 @@ public class DeductPointUseCase {
         final PointBalance balance =
             pointBalanceRepository.findByUserId(userId).orElseThrow(() -> new CoreException(ErrorCode.NOT_FOUND_DATA));
         final BigDecimal deductedAmount = amount.negate();
-        balance.apply(deductedAmount);
+        if (reclaim) {
+            balance.reclaim(amount);
+        } else {
+            balance.apply(deductedAmount);
+        }
         pointHistoryRepository.save(PointHistory.builder().userId(userId).type(type).referenceId(referenceId).amount(deductedAmount)
             .balanceAfter(balance.balance()).build());
         log.atInfo().addKeyValue("referenceId", referenceId).log("[POINT] 포인트 차감 처리를 마쳤습니다. type={}, referenceId={}", type, referenceId);

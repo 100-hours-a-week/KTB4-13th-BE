@@ -3,7 +3,7 @@ package com.book.core.payment.application.usecase;
 import com.book.common.annotation.UseCase;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
-import com.book.core.cart.application.usecase.DeleteCartItemsByProductsUseCase;
+import com.book.core.cart.application.usecase.DeletePurchasedCartItemsUseCase;
 import com.book.core.order.application.usecase.GetPaymentOrderUseCase;
 import com.book.core.order.domain.Order;
 import com.book.core.order.domain.OrderItem;
@@ -21,7 +21,7 @@ import org.springframework.scheduling.annotation.Async;
 public class PostProcessPaymentUseCase {
     private final PaymentRepositoryPort paymentRepository;
     private final GetPaymentOrderUseCase getPaymentOrderUseCase;
-    private final DeleteCartItemsByProductsUseCase deleteCartItemsByProductsUseCase;
+    private final DeletePurchasedCartItemsUseCase deletePurchasedCartItemsUseCase;
 
     @Async
     public void execute(final Long paymentId, final String orderKey) {
@@ -35,7 +35,7 @@ public class PostProcessPaymentUseCase {
             if (!payment.userId().equals(order.userId())) {
                 throw new CoreException(ErrorCode.NOT_FOUND_DATA);
             }
-            deleteCartItemsByProductsUseCase.execute(payment.userId(), order.items().stream().map(OrderItem::productId).toList());
+            deletePurchasedCartItemsUseCase.execute(payment.userId(), order.items().stream().map(OrderItem::productId).toList());
             log.atInfo().addKeyValue("paymentId", paymentId).log("[PAYMENT] 결제 후처리를 마쳤습니다. paymentId={}", paymentId);
         } catch (final Exception exception) {
             log.atError().addKeyValue("paymentId", paymentId).addKeyValue("orderKey", orderKey)

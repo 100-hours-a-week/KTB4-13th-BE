@@ -18,7 +18,6 @@ import com.book.core.product.application.command.ProductListCursor;
 import com.book.core.product.application.command.ProductListSort;
 import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.GetProductsResult;
-import com.book.core.product.application.usecase.GetProductDetailUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.CreateProductRestockUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
@@ -29,13 +28,14 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ProductServiceTest {
-    private final GetProductDetailUseCase useCase = mock(GetProductDetailUseCase.class);
+    private final ProductDetailReader productDetailReader = mock(ProductDetailReader.class);
     private final GetProductsUseCase getProductsUseCase = mock(GetProductsUseCase.class);
     private final RefreshProductPopularitySnapshotUseCase refreshProductPopularitySnapshotUseCase =
         mock(RefreshProductPopularitySnapshotUseCase.class);
     private final ProductCouponReader productCouponReader = mock(ProductCouponReader.class);
-    private final ProductService productService = new ProductService(useCase, getProductsUseCase, refreshProductPopularitySnapshotUseCase,
-        productCouponReader, mock(GetRestockCandidatesUseCase.class), mock(CreateProductRestockUseCase.class),
+    private final ProductService productService = new ProductService(productDetailReader, getProductsUseCase,
+        refreshProductPopularitySnapshotUseCase, productCouponReader, mock(GetRestockCandidatesUseCase.class),
+        mock(CreateProductRestockUseCase.class),
         mock(GetReceivableRestocksUseCase.class), mock(ReceiveProductRestockUseCase.class));
 
     @Test
@@ -43,20 +43,20 @@ class ProductServiceTest {
         final var command = new GetProductDetailCommand(20L);
         final var result = new GetProductDetailResult(20L, "상품명", null, "작가", "출판사", java.time.LocalDate.of(2026, 1, 1), "소설", null,
             java.math.BigDecimal.TEN, java.math.BigDecimal.ONE, 0L, java.math.BigDecimal.ZERO, 1, List.of());
-        when(useCase.execute(command)).thenReturn(result);
+        when(productDetailReader.getProductDetail(command)).thenReturn(result);
         when(productCouponReader.getCouponIds(20L)).thenReturn(List.of(10L));
         final var actual = productService.getProductDetail(command);
         assertThat(actual).usingRecursiveComparison().ignoringFields("couponIds").isEqualTo(result);
         assertThat(actual.couponIds()).containsExactly(10L);
-        final var order = inOrder(useCase, productCouponReader);
-        order.verify(useCase).execute(command);
+        final var order = inOrder(productDetailReader, productCouponReader);
+        order.verify(productDetailReader).getProductDetail(command);
         order.verify(productCouponReader).getCouponIds(20L);
     }
 
     @Test
     void 상품이_없으면_쿠폰을_조회하지_않는다() {
         final var command = new GetProductDetailCommand(20L);
-        when(useCase.execute(command)).thenThrow(new CoreException(ErrorCode.PRODUCT_NOT_FOUND));
+        when(productDetailReader.getProductDetail(command)).thenThrow(new CoreException(ErrorCode.PRODUCT_NOT_FOUND));
         assertThatThrownBy(() -> productService.getProductDetail(command)).isInstanceOf(CoreException.class);
         verifyNoInteractions(productCouponReader);
     }

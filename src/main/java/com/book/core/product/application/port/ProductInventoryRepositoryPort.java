@@ -1,9 +1,13 @@
 package com.book.core.product.application.port;
 
+import java.util.Optional;
+
 public interface ProductInventoryRepositoryPort {
     boolean reserve(final Long productId, final int quantity);
 
     int availableQuantity(final Long productId);
+
+    Optional<Integer> findAvailableQuantityForActiveProduct(final Long productId);
 
     boolean release(final Long productId, final int quantity);
 

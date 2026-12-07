@@ -2,6 +2,7 @@ package com.book.core.product.infrastructure.persistence.repository;
 
 import com.book.core.product.application.port.ProductInventoryRepositoryPort;
 import com.book.core.product.domain.ProductInventory;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -26,6 +27,11 @@ class ProductInventoryRepositoryAdapter implements ProductInventoryRepositoryPor
     @Override
     public int availableQuantity(final Long productId) {
         return jpaRepository.findAvailableQuantity(productId);
+    }
+
+    @Override
+    public Optional<Integer> findAvailableQuantityForActiveProduct(final Long productId) {
+        return jpaRepository.findAvailableQuantityForActiveProduct(productId, ProductInventory.INITIAL_ON_HAND_QUANTITY);
     }
 
     @Override

@@ -5,7 +5,6 @@ import com.book.core.product.application.command.GetProductsCommand;
 import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.GetProductsResult;
 import com.book.core.product.application.usecase.CreateProductRestockUseCase;
-import com.book.core.product.application.usecase.GetProductDetailUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
 import com.book.core.product.application.usecase.GetRestockCandidatesUseCase;
@@ -19,7 +18,7 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class ProductService {
-    private final GetProductDetailUseCase getProductDetailUseCase;
+    private final ProductDetailReader productDetailReader;
     private final GetProductsUseCase getProductsUseCase;
     private final RefreshProductPopularitySnapshotUseCase refreshProductPopularitySnapshotUseCase;
     private final ProductCouponReader productCouponReader;
@@ -29,7 +28,7 @@ public class ProductService {
     private final ReceiveProductRestockUseCase receiveProductRestockUseCase;
 
     public GetProductDetailResult getProductDetail(final GetProductDetailCommand command) {
-        final var product = getProductDetailUseCase.execute(command);
+        final var product = productDetailReader.getProductDetail(command);
         return product.withCouponIds(productCouponReader.getCouponIds(product.productId()));
     }
 

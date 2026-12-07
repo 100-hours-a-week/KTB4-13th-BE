@@ -5,7 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
+import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
+import com.book.core.product.application.service.ProductService;
+import com.book.core.product.domain.ProductInventory;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,8 +25,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
@@ -38,6 +43,13 @@ class ProductInventoryIntegrationTest {
     @Container
     @ServiceConnection
     static final MySQLContainer mysql = new MySQLContainer("mysql:8.4.8");
+    @Container
+    @ServiceConnection(name = "redis")
+    static final GenericContainer<?> redis = new GenericContainer<>("redis:8.0").withExposedPorts(6379);
+    @Autowired
+    private ProductService productService;
+    @Autowired
+    private StringRedisTemplate redisTemplate;
     @Autowired
     private ReserveProductInventoryUseCase reserve;
     @Autowired
@@ -48,6 +60,37 @@ class ProductInventoryIntegrationTest {
     private RestoreProductInventoryUseCase restore;
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Test
+    void 상품_정보_캐시_적중에도_최신_가용_재고를_조회한다() {
+        final long productId = insertProduct(10);
+        final var command = GetProductDetailCommand.of(productId);
+        final var cacheKey = "product:" + productId;
+
+        final var first = productService.getProductDetail(command);
+        jdbc.update("UPDATE books SET author = '변경된 작가' WHERE id = ?", productId);
+        reserve.execute(quantities(productId, 3));
+        final var second = productService.getProductDetail(command);
+
+        assertThat(first.stockQuantity()).isEqualTo(10);
+        assertThat(second).usingRecursiveComparison().ignoringFields("stockQuantity").isEqualTo(first);
+        assertThat(second.stockQuantity()).isEqualTo(7);
+        assertThat(redisTemplate.opsForValue().get(cacheKey)).contains("\"author\":\"작가\"").doesNotContain("stockQuantity", "couponIds");
+        assertThat(redisTemplate.getExpire(cacheKey)).isBetween(1L, 60L);
+    }
+
+    @Test
+    void 캐시가_있어도_삭제된_도서를_숨기고_재고_행이_없는_상품의_초깃값을_유지한다() {
+        final long productId = NEXT_ID.incrementAndGet();
+        insertBookAndProduct(productId);
+        final var command = GetProductDetailCommand.of(productId);
+
+        assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(ProductInventory.INITIAL_ON_HAND_QUANTITY);
+        assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(ProductInventory.INITIAL_ON_HAND_QUANTITY);
+        jdbc.update("UPDATE books SET deleted_at = NOW(6) WHERE id = ?", productId);
+
+        assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
+    }
 
     @Test
     void 예약_결제_확정_취소_복구는_예약과_보유_재고를_정해진_만큼만_바꾼다() {

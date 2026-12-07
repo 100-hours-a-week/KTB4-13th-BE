@@ -119,5 +119,5 @@
 
 - Cart API의 회원 식별은 인증 JWT subject를 사용하며, GET·POST·PUT에서 `userId` Query Parameter를 받지 않습니다.
 - 조회 API(`GET /api/v1/cart`)는 `success/data/items` 형식으로 `cartItemId`, `productId`, `itemName`, `thumbnailUrl`, `salePrice`, `discountedPrice`, `quantity`, `isAvailableForPurchase`를 제공합니다. `thumbnailUrl`은 null일 수 있습니다. author·publisher와 합계는 반환하지 않습니다.
-- 같은 장바구니의 동시 변경은 장바구니 버전으로 검사합니다. 먼저 반영된 변경과 충돌한 요청은 장바구니를 변경하지 않고 409 `CONCURRENT_CHANGE`로 거부합니다.
+- 같은 장바구니의 동시 변경은 장바구니 버전으로 검사합니다. 동일 상품 추가나 30개 한도 경쟁을 포함해, 먼저 반영된 변경과 충돌한 요청은 장바구니를 변경하지 않고 409 `CONCURRENT_CHANGE`로 거부합니다.
 - 판매 중지·삭제 상품은 활성 상품 조회에 실패하므로 장바구니를 변경하지 않습니다.

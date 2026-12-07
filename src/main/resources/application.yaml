@@ -73,6 +73,8 @@ app:
   cors:
     allowed-origin: ${FRONTEND_ORIGIN:http://localhost:5173}
   product:
+    coupon-cache:
+      enabled: ${PRODUCT_COUPON_CACHE_ENABLED:false}
     inventory:
       redis-lock:
         enabled: ${PRODUCT_INVENTORY_REDIS_LOCK_ENABLED:false}

@@ -1,10 +1,7 @@
 package com.book.core.product.application.service;
 
-import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
-import com.book.core.coupon.application.usecase.GetCouponsUseCase;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.GetProductsCommand;
-import com.book.core.coupon.application.result.CouponResult;
 import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.GetProductsResult;
 import com.book.core.product.application.usecase.CreateProductRestockUseCase;
@@ -25,8 +22,7 @@ public class ProductService {
     private final GetProductDetailUseCase getProductDetailUseCase;
     private final GetProductsUseCase getProductsUseCase;
     private final RefreshProductPopularitySnapshotUseCase refreshProductPopularitySnapshotUseCase;
-    private final GetCouponTargetsUseCase couponTargetReader;
-    private final GetCouponsUseCase couponReader;
+    private final ProductCouponReader productCouponReader;
     private final GetRestockCandidatesUseCase getRestockCandidatesUseCase;
     private final CreateProductRestockUseCase createProductRestockUseCase;
     private final GetReceivableRestocksUseCase getReceivableRestocksUseCase;
@@ -34,9 +30,7 @@ public class ProductService {
 
     public GetProductDetailResult getProductDetail(final GetProductDetailCommand command) {
         final var product = getProductDetailUseCase.execute(command);
-        final var couponIds = couponTargetReader.execute(List.of(product.productId()));
-        final var activeCouponIds = couponReader.execute(couponIds).stream().map(CouponResult::id).toList();
-        return product.withCouponIds(activeCouponIds);
+        return product.withCouponIds(productCouponReader.getCouponIds(product.productId()));
     }
 
     public GetProductsResult getProducts(final GetProductsCommand command) {

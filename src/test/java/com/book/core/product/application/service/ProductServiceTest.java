@@ -10,13 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
-import com.book.core.coupon.application.result.CouponResult;
-import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
-import com.book.core.coupon.application.usecase.GetCouponsUseCase;
-import com.book.core.coupon.domain.enums.CouponType;
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
-import java.util.Set;
 
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.GetProductsCommand;
@@ -39,10 +33,9 @@ class ProductServiceTest {
     private final GetProductsUseCase getProductsUseCase = mock(GetProductsUseCase.class);
     private final RefreshProductPopularitySnapshotUseCase refreshProductPopularitySnapshotUseCase =
         mock(RefreshProductPopularitySnapshotUseCase.class);
-    private final GetCouponTargetsUseCase couponTargetReader = mock(GetCouponTargetsUseCase.class);
-    private final GetCouponsUseCase couponReader = mock(GetCouponsUseCase.class);
+    private final ProductCouponReader productCouponReader = mock(ProductCouponReader.class);
     private final ProductService productService = new ProductService(useCase, getProductsUseCase, refreshProductPopularitySnapshotUseCase,
-        couponTargetReader, couponReader, mock(GetRestockCandidatesUseCase.class), mock(CreateProductRestockUseCase.class),
+        productCouponReader, mock(GetRestockCandidatesUseCase.class), mock(CreateProductRestockUseCase.class),
         mock(GetReceivableRestocksUseCase.class), mock(ReceiveProductRestockUseCase.class));
 
     @Test
@@ -51,17 +44,13 @@ class ProductServiceTest {
         final var result = new GetProductDetailResult(20L, "상품명", null, "작가", "출판사", java.time.LocalDate.of(2026, 1, 1), "소설", null,
             java.math.BigDecimal.TEN, java.math.BigDecimal.ONE, 0L, java.math.BigDecimal.ZERO, 1, List.of());
         when(useCase.execute(command)).thenReturn(result);
-        when(couponTargetReader.execute(List.of(20L))).thenReturn(Set.of(10L, 11L));
-        final var expiredAt = LocalDateTime.of(2026, 10, 12, 9, 0);
-        when(couponReader.execute(Set.of(10L, 11L))).thenReturn(
-            List.of(new CouponResult(10L, "상품 쿠폰", CouponType.PERCENT_RATE, new BigDecimal("0.10"), BigDecimal.TEN, expiredAt)));
+        when(productCouponReader.getCouponIds(20L)).thenReturn(List.of(10L));
         final var actual = productService.getProductDetail(command);
         assertThat(actual).usingRecursiveComparison().ignoringFields("couponIds").isEqualTo(result);
         assertThat(actual.couponIds()).containsExactly(10L);
-        final var order = inOrder(useCase, couponTargetReader, couponReader);
+        final var order = inOrder(useCase, productCouponReader);
         order.verify(useCase).execute(command);
-        order.verify(couponTargetReader).execute(List.of(20L));
-        order.verify(couponReader).execute(Set.of(10L, 11L));
+        order.verify(productCouponReader).getCouponIds(20L);
     }
 
     @Test
@@ -69,7 +58,7 @@ class ProductServiceTest {
         final var command = new GetProductDetailCommand(20L);
         when(useCase.execute(command)).thenThrow(new CoreException(ErrorCode.PRODUCT_NOT_FOUND));
         assertThatThrownBy(() -> productService.getProductDetail(command)).isInstanceOf(CoreException.class);
-        verifyNoInteractions(couponTargetReader, couponReader);
+        verifyNoInteractions(productCouponReader);
     }
 
     @Test

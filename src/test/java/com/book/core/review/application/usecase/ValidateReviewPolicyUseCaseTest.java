@@ -16,7 +16,6 @@ import com.book.core.review.application.port.ReviewOrderItemRepositoryPort;
 import com.book.core.review.application.port.ReviewRepositoryPort;
 import com.book.core.review.domain.Review;
 import com.book.core.review.domain.ReviewTarget;
-import com.book.core.order.domain.OrderStatus;
 import java.math.BigDecimal;
 import com.book.core.review.domain.enums.ReviewTargetType;
 import java.time.Clock;
@@ -36,7 +35,7 @@ class ValidateReviewPolicyUseCaseTest {
 
     @Test
     void 결제_후_7일_이내_구매에서_사용하지_않은_첫_키를_선택한다() {
-        when(orders.findRecentOrderItemsForProduct(42L, 10L, OrderStatus.PAID, now.minusDays(7))).thenReturn(List.of(701L, 702L));
+        when(orders.findRecentOrderItemsForProduct(42L, 10L, now.minusDays(7))).thenReturn(List.of(701L, 702L));
         when(reviews.findByUserIdAndReviewKeyIn(42L, List.of("ORDER_ITEM_701", "ORDER_ITEM_702")))
             .thenReturn(List.of(Review.create(new ReviewKey(42L, "ORDER_ITEM_" + 701L), new ReviewTarget(ReviewTargetType.PRODUCT, 10L),
                 new ReviewContent(new BigDecimal("4.5"), "기존", false))));
@@ -45,12 +44,12 @@ class ValidateReviewPolicyUseCaseTest {
 
         assertThat(result.userId()).isEqualTo(42L);
         assertThat(result.key()).isEqualTo("ORDER_ITEM_702");
-        verify(orders).findRecentOrderItemsForProduct(42L, 10L, OrderStatus.PAID, now.minusDays(7));
+        verify(orders).findRecentOrderItemsForProduct(42L, 10L, now.minusDays(7));
     }
 
     @Test
     void 구매가_없으면_리뷰_키를_조회하지_않고_거부한다() {
-        when(orders.findRecentOrderItemsForProduct(42L, 10L, OrderStatus.PAID, now.minusDays(7))).thenReturn(List.of());
+        when(orders.findRecentOrderItemsForProduct(42L, 10L, now.minusDays(7))).thenReturn(List.of());
 
         assertThatThrownBy(() -> useCase.validateNew(42L, new ReviewTarget(ReviewTargetType.PRODUCT, 10L))).isInstanceOfSatisfying(
             CoreException.class, exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.REVIEW_HAS_NOT_ORDER));
@@ -59,7 +58,7 @@ class ValidateReviewPolicyUseCaseTest {
 
     @Test
     void 구매_키가_모두_사용되었으면_거부한다() {
-        when(orders.findRecentOrderItemsForProduct(42L, 10L, OrderStatus.PAID, now.minusDays(7))).thenReturn(List.of(701L));
+        when(orders.findRecentOrderItemsForProduct(42L, 10L, now.minusDays(7))).thenReturn(List.of(701L));
         when(reviews.findByUserIdAndReviewKeyIn(42L, List.of("ORDER_ITEM_701")))
             .thenReturn(List.of(Review.create(new ReviewKey(42L, "ORDER_ITEM_" + 701L), new ReviewTarget(ReviewTargetType.PRODUCT, 10L),
                 new ReviewContent(new BigDecimal("4.5"), "기존", false))));

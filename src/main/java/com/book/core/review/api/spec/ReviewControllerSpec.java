@@ -46,7 +46,7 @@ public interface ReviewControllerSpec {
     );
 
 
-    @Operation(summary = "리뷰 작성", description = "결제 완료한 주문상품에 리뷰를 작성합니다. 별점은 0.5~5.0 사이의 0.5 단위이며 본문은 최대 255자입니다.")
+    @Operation(summary = "리뷰 작성", description = "결제 후 7일 이내에 구매 수량이 남아 있는 주문상품에 리뷰를 작성합니다. 별점은 0.5~5.0 사이의 0.5 단위이며 본문은 최대 255자입니다.")
     @RequiresSecurity
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "리뷰 작성 성공. data에 생성된 리뷰 ID를 반환합니다."),

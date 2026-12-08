@@ -58,7 +58,7 @@ public class CancelPaymentUseCase {
             revertOwnedCouponUseCase.execute(payment.ownedCouponId());
         }
         earnPointUseCase.execute(payment.userId(), PointType.PAYMENT, payment.id(), payment.usedPoint());
-        deductPointUseCase.execute(payment.userId(), PointType.PAYMENT, payment.id(), PointAmount.PAYMENT);
+        deductPointUseCase.reclaim(payment.userId(), PointType.PAYMENT, payment.id(), PointAmount.PAYMENT);
         cancelBalance.cancel(payment.paidAmount(), payment.usedPoint(), payment.couponDiscount());
         final Cancel cancel = cancelRepository.save(new Cancel(payment.userId(), CancelType.ALL, payment.orderId(), -1L, payment.id(),
             payment.originAmount(), payment.ownedCouponId(), payment.couponDiscount(), payment.usedPoint(), payment.paidAmount(), -1L,

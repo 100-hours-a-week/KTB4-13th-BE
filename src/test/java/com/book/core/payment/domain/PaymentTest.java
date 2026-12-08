@@ -2,9 +2,11 @@ package com.book.core.payment.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.book.core.coupon.domain.enums.CouponType;
 import com.book.core.payment.domain.enums.PaymentMethod;
 import com.book.core.payment.domain.enums.PaymentState;
 import java.math.BigDecimal;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class PaymentTest {
@@ -28,5 +30,17 @@ class PaymentTest {
         final Payment payment =
             new Payment(1L, 2L, BigDecimal.TEN, 4L, BigDecimal.ONE, BigDecimal.ZERO, 1L, BigDecimal.valueOf(9), PaymentState.READY);
         assertThat(payment.hasAppliedCoupon()).isTrue();
+    }
+
+    @Test
+    void 결제_재시도에서_정률_쿠폰의_실제_할인액을_저장한다() {
+        final Payment payment = new Payment(1L, 2L, BigDecimal.valueOf(10000), -1L, BigDecimal.ZERO, BigDecimal.ZERO, 1L,
+            BigDecimal.valueOf(10000), PaymentState.READY);
+        final PaymentCoupon coupon = new PaymentCoupon(10L, CouponType.PERCENT_RATE, new BigDecimal("0.10"), BigDecimal.ZERO);
+
+        payment.prepareRetry(1L, new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, 10L, BigDecimal.ZERO));
+
+        assertThat(payment.couponDiscount()).isEqualByComparingTo("1000");
+        assertThat(payment.paidAmount()).isEqualByComparingTo("9000");
     }
 }

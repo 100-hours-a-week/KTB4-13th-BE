@@ -25,6 +25,21 @@ public class DeductPointUseCase {
 
     @Transactional
     public void execute(final Long userId, final PointType type, final Long referenceId, final BigDecimal amount) {
+        deduct(userId, type, referenceId, amount, false);
+    }
+
+    @Transactional
+    public void reclaim(final Long userId, final PointType type, final Long referenceId, final BigDecimal amount) {
+        deduct(userId, type, referenceId, amount, true);
+    }
+
+    private void deduct(
+        final Long userId,
+        final PointType type,
+        final Long referenceId,
+        final BigDecimal amount,
+        final boolean reclaim
+    ) {
         if (amount.compareTo(BigDecimal.ZERO) == 0) {
             log.atDebug().addKeyValue("referenceId", referenceId).log("[POINT] 금액이 0이어서 포인트 차감을 생략합니다. type={}, referenceId={}", type,
                 referenceId);
@@ -34,34 +49,41 @@ public class DeductPointUseCase {
 
         final PointBalance balance =
             pointBalanceRepository.findByUserIdForUpdate(userId).orElseThrow(() -> new CoreException(ErrorCode.NOT_FOUND_DATA));
-        if (type == PointType.REVIEW && amount.signum() > 0) {
-            if (referenceId == null) {
+        if (reclaim && type == PointType.REVIEW) {
+            reclaimReviewPoint(balance, referenceId, amount);
+            return;
+        }
+        final BigDecimal deductedAmount = amount.negate();
+        if (reclaim) {
+            balance.reclaim(amount);
+        } else {
+            balance.apply(deductedAmount);
+        }
+        pointHistoryRepository.save(PointHistory.builder().userId(userId).type(type).referenceId(referenceId).amount(deductedAmount)
+            .balanceAfter(balance.balance()).build());
+        log.atInfo().addKeyValue("referenceId", referenceId).log("[POINT] 포인트 차감 처리를 마쳤습니다. type={}, referenceId={}", type, referenceId);
+    }
+
+    private void reclaimReviewPoint(final PointBalance balance, final Long reviewId, final BigDecimal amount) {
+        if (reviewId == null || amount.signum() < 0) {
+            throw new CoreException(ErrorCode.INVALID_REQUEST);
+        }
+        final var existing = recoveries.findBySource(PointType.REVIEW, reviewId);
+        if (existing.isPresent()) {
+            if (!existing.get().userId().equals(balance.userId()) || existing.get().originalAmount().compareTo(amount) != 0) {
                 throw new CoreException(ErrorCode.INVALID_REQUEST);
             }
-            final var existing = recoveries.findBySource(type, referenceId);
-            if (existing.isPresent()) {
-                if (!existing.get().userId().equals(userId) || existing.get().originalAmount().compareTo(amount) != 0) {
-                    throw new CoreException(ErrorCode.INVALID_REQUEST);
-                }
-                return;
-            }
-            final BigDecimal collected = amount.min(pointBalanceRepository.availableBalance(balance).max(BigDecimal.ZERO));
-            balance.apply(collected.negate());
-            recoveries.save(new PointRecovery(userId, type, referenceId, amount, amount.subtract(collected)));
-            if (collected.signum() > 0) {
-                pointHistoryRepository.save(PointHistory.builder().userId(userId).type(type).referenceId(referenceId)
-                    .amount(collected.negate()).balanceAfter(balance.balance()).build());
-            }
-        } else {
-            final BigDecimal available = pointBalanceRepository.availableBalance(balance);
-            if (amount.signum() > 0 && available.compareTo(balance.balance()) < 0 && amount.compareTo(available) > 0) {
-                throw new CoreException(ErrorCode.POINT_EXCEEDS_BALANCE);
-            }
-            final BigDecimal deductedAmount = amount.negate();
-            balance.apply(deductedAmount);
-            pointHistoryRepository.save(PointHistory.builder().userId(userId).type(type).referenceId(referenceId).amount(deductedAmount)
-                .balanceAfter(balance.balance()).build());
+            return;
         }
-        log.atInfo().addKeyValue("referenceId", referenceId).log("[POINT] 포인트 차감 처리를 마쳤습니다. type={}, referenceId={}", type, referenceId);
+        final BigDecimal collected = amount.min(balance.available());
+        final BigDecimal remaining = amount.subtract(collected);
+        recoveries.save(new PointRecovery(balance.userId(), PointType.REVIEW, reviewId, amount, remaining));
+        if (collected.signum() > 0) {
+            balance.apply(collected.negate());
+            pointHistoryRepository.save(PointHistory.builder().userId(balance.userId()).type(PointType.REVIEW).referenceId(reviewId)
+                .amount(collected.negate()).balanceAfter(balance.balance()).build());
+        }
+        log.atInfo().addKeyValue("referenceId", reviewId).log("[POINT] 리뷰 포인트 회수를 마쳤습니다. referenceId={}, collected={}, remaining={}",
+            reviewId, collected, remaining);
     }
 }

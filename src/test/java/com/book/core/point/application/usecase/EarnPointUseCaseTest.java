@@ -36,7 +36,6 @@ class EarnPointUseCaseTest {
     void 잔액과_이력에_기존_금액_부호를_반영한다(final BigDecimal amount, final BigDecimal expectedBalance, final BigDecimal expectedHistoryAmount) {
         final PointBalance balance = new PointBalance(1L, 42L, new BigDecimal("1000"));
         when(balances.findByUserIdForUpdate(42L)).thenReturn(Optional.of(balance));
-        when(balances.availableBalance(balance)).thenReturn(balance.balance());
         when(recoveries.findOutstandingByUserId(42L)).thenReturn(List.of());
 
         useCase.execute(42L, PointType.REVIEW, 10L, amount);
@@ -57,7 +56,7 @@ class EarnPointUseCaseTest {
     void 음수_조정은_예약으로_잠긴_잔액을_차감하지_않는다() {
         final PointBalance balance = new PointBalance(1L, 42L, new BigDecimal("1000"));
         when(balances.findByUserIdForUpdate(42L)).thenReturn(Optional.of(balance));
-        when(balances.availableBalance(balance)).thenReturn(new BigDecimal("300"));
+        balance.reserve(new BigDecimal("700"));
 
         assertThatThrownBy(() -> useCase.execute(42L, PointType.REVIEW, 10L, new BigDecimal("-301"))).isInstanceOfSatisfying(
             CoreException.class,

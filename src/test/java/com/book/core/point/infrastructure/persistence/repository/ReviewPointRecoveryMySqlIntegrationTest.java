@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.book.core.point.application.usecase.DeductPointUseCase;
 import com.book.core.point.application.usecase.EarnPointUseCase;
+import com.book.core.point.application.usecase.ReleasePaymentPointsUseCase;
+import com.book.core.point.application.usecase.ReservePaymentPointsUseCase;
 import com.book.core.point.domain.PointBalance;
 import com.book.core.point.domain.enums.PointType;
 import java.math.BigDecimal;
@@ -41,6 +43,10 @@ class ReviewPointRecoveryMySqlIntegrationTest {
     @Autowired
     private DeductPointUseCase deduct;
     @Autowired
+    private ReservePaymentPointsUseCase reserve;
+    @Autowired
+    private ReleasePaymentPointsUseCase release;
+    @Autowired
     private JdbcTemplate jdbc;
     @Autowired
     private PlatformTransactionManager transactions;
@@ -51,8 +57,8 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         final long reviewId = 8_122_001L;
         balances.save(new PointBalance(null, userId, new BigDecimal("800")));
 
-        deduct.execute(userId, PointType.REVIEW, reviewId, new BigDecimal("500"));
-        deduct.execute(userId, PointType.REVIEW, reviewId, new BigDecimal("500"));
+        deduct.reclaim(userId, PointType.REVIEW, reviewId, new BigDecimal("500"));
+        deduct.reclaim(userId, PointType.REVIEW, reviewId, new BigDecimal("500"));
 
         assertThat(balance(userId)).isEqualByComparingTo("300");
         assertThat(remaining(userId)).usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("0"));
@@ -64,8 +70,8 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         final long userId = 8_121_002L;
         balances.save(new PointBalance(null, userId, new BigDecimal("100")));
 
-        deduct.execute(userId, PointType.REVIEW, 8_122_002L, new BigDecimal("500"));
-        deduct.execute(userId, PointType.REVIEW, 8_122_003L, new BigDecimal("300"));
+        deduct.reclaim(userId, PointType.REVIEW, 8_122_002L, new BigDecimal("500"));
+        deduct.reclaim(userId, PointType.REVIEW, 8_122_003L, new BigDecimal("300"));
         assertThat(balance(userId)).isEqualByComparingTo("0");
         assertThat(remaining(userId)).usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("400"),
             new BigDecimal("300"));
@@ -111,7 +117,7 @@ class ReviewPointRecoveryMySqlIntegrationTest {
     void 서로_다른_적립을_동시에_상계해도_미회수액을_중복_회수하지_않는다() throws Exception {
         final long userId = 8_121_005L;
         balances.save(new PointBalance(null, userId, BigDecimal.ZERO));
-        deduct.execute(userId, PointType.REVIEW, 8_122_009L, new BigDecimal("700"));
+        deduct.reclaim(userId, PointType.REVIEW, 8_122_009L, new BigDecimal("700"));
         final CountDownLatch ready = new CountDownLatch(2);
         final CountDownLatch start = new CountDownLatch(1);
         try (final var executor = Executors.newFixedThreadPool(2)) {
@@ -137,7 +143,7 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         final long userId = 8_121_006L;
         final long paymentId = 8_123_001L;
         balances.save(new PointBalance(null, userId, BigDecimal.ZERO));
-        deduct.execute(userId, PointType.REVIEW, 8_122_012L, new BigDecimal("700"));
+        deduct.reclaim(userId, PointType.REVIEW, 8_122_012L, new BigDecimal("700"));
 
         earn.execute(userId, PointType.PAYMENT, paymentId, new BigDecimal("300"));
         earn.execute(userId, PointType.PAYMENT, paymentId, new BigDecimal("300"));
@@ -166,7 +172,7 @@ class ReviewPointRecoveryMySqlIntegrationTest {
                 earn.execute(userId, PointType.REVIEW, 8_122_014L, new BigDecimal("400"));
             }));
             assertThat(snapshotRead.await(10, TimeUnit.SECONDS)).isTrue();
-            deduct.execute(userId, PointType.REVIEW, 8_122_013L, new BigDecimal("500"));
+            deduct.reclaim(userId, PointType.REVIEW, 8_122_013L, new BigDecimal("500"));
             continueTransaction.countDown();
             earning.get(20, TimeUnit.SECONDS);
         }
@@ -178,7 +184,7 @@ class ReviewPointRecoveryMySqlIntegrationTest {
     void 이전_읽기_스냅샷이_있어도_다른_트랜잭션의_상계_결과를_반영한다() throws Exception {
         final long userId = 8_121_008L;
         balances.save(new PointBalance(null, userId, BigDecimal.ZERO));
-        deduct.execute(userId, PointType.REVIEW, 8_122_015L, new BigDecimal("500"));
+        deduct.reclaim(userId, PointType.REVIEW, 8_122_015L, new BigDecimal("500"));
         final CountDownLatch snapshotRead = new CountDownLatch(1);
         final CountDownLatch continueTransaction = new CountDownLatch(1);
         try (final var executor = Executors.newSingleThreadExecutor()) {
@@ -201,7 +207,7 @@ class ReviewPointRecoveryMySqlIntegrationTest {
     void 소수_취소_복원액은_DB에_실제로_적용될_금액을_기준으로_상계한다() {
         final long userId = 8_121_009L;
         balances.save(new PointBalance(null, userId, BigDecimal.ZERO));
-        deduct.execute(userId, PointType.REVIEW, 8_122_018L, new BigDecimal("2"));
+        deduct.reclaim(userId, PointType.REVIEW, 8_122_018L, new BigDecimal("2"));
 
         earn.execute(userId, PointType.PAYMENT, 8_123_002L, new BigDecimal("1.5"));
 
@@ -214,13 +220,50 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         final long userId = 8_121_004L;
         balances.save(new PointBalance(null, userId, new BigDecimal("-3000")));
 
-        deduct.execute(userId, PointType.REVIEW, 8_122_007L, new BigDecimal("200"));
+        deduct.reclaim(userId, PointType.REVIEW, 8_122_007L, new BigDecimal("200"));
 
         assertThat(balance(userId)).isEqualByComparingTo("-3000");
         assertThat(remaining(userId)).usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("200"));
         earn.execute(userId, PointType.REVIEW, 8_122_008L, new BigDecimal("1000"));
         assertThat(balance(userId)).isEqualByComparingTo("-2000");
         assertThat(remaining(userId)).usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("200"));
+    }
+
+    @Test
+    void 예약된_포인트는_회수하지_않고_예약이_해제되면_한번만_상계한다() {
+        final long userId = 8_121_010L;
+        final long attemptId = 8_124_001L;
+        balances.save(new PointBalance(null, userId, new BigDecimal("1000")));
+        reserve.execute(userId, attemptId, new BigDecimal("700"), 8_123_003L);
+
+        deduct.reclaim(userId, PointType.REVIEW, 8_122_019L, new BigDecimal("500"));
+        assertThat(balance(userId)).isEqualByComparingTo("700");
+        assertThat(remaining(userId)).usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("200"));
+
+        release.execute(userId, attemptId);
+        release.execute(userId, attemptId);
+
+        assertThat(balance(userId)).isEqualByComparingTo("500");
+        assertThat(remaining(userId)).usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("0"));
+        assertThat(
+            jdbc.queryForList("SELECT amount FROM point_recovery_settlement WHERE source_type = 'RELEASE' AND source_reference_id = ?",
+                BigDecimal.class, attemptId))
+            .usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("200"));
+    }
+
+    @Test
+    void 예약액보다_잔액이_적으면_적립해도_예약된_포인트로_상계하지_않는다() {
+        final long userId = 8_121_011L;
+        final long attemptId = 8_124_002L;
+        balances.save(new PointBalance(null, userId, new BigDecimal("1000")));
+        reserve.execute(userId, attemptId, new BigDecimal("1000"), 8_123_004L);
+        deduct.reclaim(userId, PointType.REVIEW, 8_122_020L, new BigDecimal("500"));
+        deduct.reclaim(userId, PointType.PAYMENT, 8_123_005L, new BigDecimal("300"));
+
+        earn.execute(userId, PointType.REVIEW, 8_122_021L, new BigDecimal("400"));
+
+        assertThat(balance(userId)).isEqualByComparingTo("1000");
+        assertThat(remaining(userId)).usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("400"));
     }
 
     private BigDecimal balance(final long userId) {
@@ -262,6 +305,6 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         if (!start.await(10, TimeUnit.SECONDS)) {
             throw new IllegalStateException("동시 회수 시작 대기 시간이 초과되었습니다.");
         }
-        deduct.execute(userId, PointType.REVIEW, reviewId, new BigDecimal("500"));
+        deduct.reclaim(userId, PointType.REVIEW, reviewId, new BigDecimal("500"));
     }
 }

@@ -2,7 +2,6 @@ package com.book.core.point.application.usecase;
 
 import com.book.common.annotation.UseCase;
 import com.book.core.point.application.port.PointRecoveryRepositoryPort;
-import com.book.core.point.application.port.PointRecoverySettlementPort;
 import com.book.core.point.application.port.PointHistoryRepositoryPort;
 import com.book.core.point.domain.PointBalance;
 import com.book.core.point.domain.PointHistory;
@@ -14,7 +13,7 @@ import lombok.RequiredArgsConstructor;
 
 @UseCase
 @RequiredArgsConstructor
-public class SettlePointRecoveriesUseCase implements PointRecoverySettlementPort {
+public class SettlePointRecoveriesUseCase {
     private final PointRecoveryRepositoryPort recoveries;
     private final PointHistoryRepositoryPort histories;
 
@@ -33,8 +32,11 @@ public class SettlePointRecoveriesUseCase implements PointRecoverySettlementPort
         }
 
         final BigDecimal storedBalance = balance.balance().setScale(0, RoundingMode.HALF_UP);
+        BigDecimal remaining = availableAmount.min(storedBalance.subtract(balance.reserved()));
+        if (remaining.signum() <= 0) {
+            return;
+        }
         balance.apply(storedBalance.subtract(balance.balance()));
-        BigDecimal remaining = availableAmount.min(storedBalance.max(BigDecimal.ZERO));
         for (final PointRecovery recovery : outstanding) {
             if (remaining.signum() == 0) {
                 break;
@@ -46,10 +48,5 @@ public class SettlePointRecoveriesUseCase implements PointRecoverySettlementPort
             histories.save(PointHistory.builder().userId(balance.userId()).type(recovery.sourceType())
                 .referenceId(recovery.sourceReferenceId()).amount(settled.negate()).balanceAfter(balance.balance()).build());
         }
-    }
-
-    @Override
-    public void settleReleasedReservation(final PointBalance balance, final BigDecimal releasedAmount, final Long attemptId) {
-        execute(balance, releasedAmount, "RELEASE", attemptId);
     }
 }

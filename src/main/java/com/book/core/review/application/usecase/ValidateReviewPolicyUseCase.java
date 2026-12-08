@@ -3,7 +3,6 @@ package com.book.core.review.application.usecase;
 import com.book.common.annotation.UseCase;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
-import com.book.core.order.domain.OrderStatus;
 import com.book.core.review.application.port.ReviewOrderItemRepositoryPort;
 import com.book.core.review.application.port.ReviewRepositoryPort;
 import com.book.core.review.domain.Review;
@@ -26,8 +25,8 @@ public class ValidateReviewPolicyUseCase {
     public ReviewKey validateNew(final Long userId, final ReviewTarget target) {
         switch (target.type()) {
             case PRODUCT -> {
-                final var ids = orderItemRepository.findRecentOrderItemsForProduct(userId, target.id(), OrderStatus.PAID,
-                    LocalDateTime.now(clock).minusDays(7));
+                final var ids =
+                    orderItemRepository.findRecentOrderItemsForProduct(userId, target.id(), LocalDateTime.now(clock).minusDays(7));
                 if (ids.isEmpty()) {
                     throw new CoreException(ErrorCode.REVIEW_HAS_NOT_ORDER);
                 }

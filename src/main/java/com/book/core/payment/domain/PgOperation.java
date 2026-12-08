@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.math.BigDecimal;
 import java.util.HexFormat;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -44,6 +45,18 @@ public class PgOperation extends BaseEntity {
     private Long resultId;
     @Column(nullable = false)
     private boolean rejected;
+    @Column(length = 200)
+    private String externalPaymentKey;
+    @Column(precision = 38, scale = 2)
+    private BigDecimal approvalAmount;
+    @Column(length = 64)
+    private String pgOrderId;
+    private Long attemptId;
+    private Instant uncertainAt;
+    @Column(nullable = false)
+    private boolean reviewRequired;
+    @Column(nullable = false)
+    private boolean blocksOrder = true;
 
     public PgOperation(final String orderKey, final String requestHash, final String inputHash, final PgOperationType type) {
         this.orderKey = orderKey;
@@ -63,6 +76,36 @@ public class PgOperation extends BaseEntity {
 
     public void reject() {
         this.rejected = true;
+    }
+
+    public void recordApprovalDetails(final String paymentKey, final BigDecimal amount, final String pgOrderId, final Long attemptId) {
+        if (type != PgOperationType.APPROVE || amount == null || amount.signum() < 0 || pgOrderId == null || pgOrderId.isBlank()
+            || (amount.signum() > 0 && (paymentKey == null || paymentKey.isBlank()))) {
+            throw new IllegalArgumentException("결제 확인에 필요한 정보가 올바르지 않습니다.");
+        }
+        this.externalPaymentKey = paymentKey;
+        this.approvalAmount = amount;
+        this.pgOrderId = pgOrderId;
+        this.attemptId = attemptId;
+    }
+
+    public void markUncertain(final Instant now) {
+        if (uncertainAt == null) {
+            uncertainAt = now;
+        }
+    }
+
+    public boolean requireReview() {
+        if (reviewRequired) {
+            return false;
+        }
+        reviewRequired = true;
+        return true;
+    }
+
+    /** Keeps an anomalous past attempt available for review without blocking the current order. */
+    public void isolateFromOrder() {
+        blocksOrder = false;
     }
 
     public void verifyRetryWindow() {

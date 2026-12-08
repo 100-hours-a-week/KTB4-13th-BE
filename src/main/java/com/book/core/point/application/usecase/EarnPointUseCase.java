@@ -34,12 +34,6 @@ public class EarnPointUseCase {
 
         final PointBalance balance =
             pointBalanceRepository.findByUserIdForUpdate(userId).orElseThrow(() -> new CoreException(ErrorCode.NOT_FOUND_DATA));
-        if (amount.signum() < 0) {
-            final BigDecimal available = pointBalanceRepository.availableBalance(balance);
-            if (available.compareTo(balance.balance()) < 0 && amount.negate().compareTo(available) > 0) {
-                throw new CoreException(ErrorCode.POINT_EXCEEDS_BALANCE);
-            }
-        }
         final BigDecimal balanceBefore = balance.balance();
         balance.apply(amount);
         pointHistoryRepository.save(PointHistory.builder().userId(userId).type(type).referenceId(referenceId).amount(amount)

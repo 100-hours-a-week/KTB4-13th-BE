@@ -111,4 +111,8 @@ public class Coupon extends BaseEntity {
     public boolean isSoldOut() {
         return issuedQuantity >= totalQuantity;
     }
+
+    public BigDecimal discountAmount(final BigDecimal price) {
+        return type.discountAmount(discount, price);
+    }
 }

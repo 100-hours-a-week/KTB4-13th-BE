@@ -7,10 +7,14 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
+import com.book.core.coupon.application.result.BestCouponResult;
 import com.book.core.coupon.application.result.CouponResult;
+import com.book.core.coupon.application.usecase.GetBestCouponUseCase;
 import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
 import com.book.core.coupon.application.usecase.GetCouponsUseCase;
 import com.book.core.coupon.domain.enums.CouponType;
@@ -18,6 +22,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Set;
 
+import com.book.core.product.application.command.GetProductCouponPriceCommand;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.GetProductsCommand;
 import com.book.core.product.application.command.ProductListCursor;
@@ -32,6 +37,7 @@ import com.book.core.product.application.usecase.GetRestockCandidatesUseCase;
 import com.book.core.product.application.usecase.ReceiveProductRestockUseCase;
 import com.book.core.product.application.usecase.RefreshProductPopularitySnapshotUseCase;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class ProductServiceTest {
@@ -41,8 +47,10 @@ class ProductServiceTest {
         mock(RefreshProductPopularitySnapshotUseCase.class);
     private final GetCouponTargetsUseCase couponTargetReader = mock(GetCouponTargetsUseCase.class);
     private final GetCouponsUseCase couponReader = mock(GetCouponsUseCase.class);
+    private final GetBestCouponUseCase bestCouponReader = mock(GetBestCouponUseCase.class);
     private final ProductService productService = new ProductService(useCase, getProductsUseCase, refreshProductPopularitySnapshotUseCase,
-        couponTargetReader, couponReader, mock(GetRestockCandidatesUseCase.class), mock(CreateProductRestockUseCase.class),
+        couponTargetReader, couponReader, bestCouponReader, mock(GetRestockCandidatesUseCase.class),
+        mock(CreateProductRestockUseCase.class),
         mock(GetReceivableRestocksUseCase.class), mock(ReceiveProductRestockUseCase.class));
 
     @Test
@@ -89,5 +97,51 @@ class ProductServiceTest {
         productService.refreshProductPopularitySnapshot();
 
         verify(refreshProductPopularitySnapshotUseCase).execute();
+    }
+
+    @Test
+    void 쿠폰_적용가는_판매가에서_가장_유리한_쿠폰_할인액을_뺀다() {
+        when(useCase.execute(new GetProductDetailCommand(20L))).thenReturn(detail(new BigDecimal("18000")));
+        when(couponTargetReader.execute(List.of(20L))).thenReturn(Set.of(10L));
+        when(bestCouponReader.execute(eq(42L), eq(Set.of(10L)), eq(new BigDecimal("18000")), any()))
+            .thenReturn(Optional.of(new BestCouponResult(10L, "상품 쿠폰", new BigDecimal("1800"), true)));
+
+        final var actual = productService.getCouponPrice(new GetProductCouponPriceCommand(20L, 42L));
+
+        assertThat(actual.discountedPrice()).isEqualByComparingTo("18000");
+        assertThat(actual.couponAppliedPrice()).isEqualByComparingTo("16200");
+        assertThat(actual.discountAmount()).isEqualByComparingTo("1800");
+        assertThat(actual.couponId()).isEqualTo(10L);
+        assertThat(actual.couponName()).isEqualTo("상품 쿠폰");
+        assertThat(actual.owned()).isTrue();
+    }
+
+    @Test
+    void 적용할_쿠폰이_없으면_쿠폰_적용가는_판매가와_같다() {
+        when(useCase.execute(new GetProductDetailCommand(20L))).thenReturn(detail(new BigDecimal("18000")));
+        when(couponTargetReader.execute(List.of(20L))).thenReturn(Set.of());
+        when(bestCouponReader.execute(eq(null), eq(Set.of()), eq(new BigDecimal("18000")), any())).thenReturn(Optional.empty());
+
+        final var actual = productService.getCouponPrice(new GetProductCouponPriceCommand(20L, null));
+
+        assertThat(actual.couponAppliedPrice()).isEqualByComparingTo("18000");
+        assertThat(actual.discountAmount()).isEqualByComparingTo("0");
+        assertThat(actual.couponId()).isNull();
+        assertThat(actual.couponName()).isNull();
+        assertThat(actual.owned()).isNull();
+    }
+
+    @Test
+    void 상품이_없으면_쿠폰_적용가를_계산하지_않는다() {
+        when(useCase.execute(new GetProductDetailCommand(20L))).thenThrow(new CoreException(ErrorCode.PRODUCT_NOT_FOUND));
+
+        assertThatThrownBy(() -> productService.getCouponPrice(new GetProductCouponPriceCommand(20L, 42L)))
+            .isInstanceOf(CoreException.class);
+        verifyNoInteractions(couponTargetReader, bestCouponReader);
+    }
+
+    private GetProductDetailResult detail(final BigDecimal discountedPrice) {
+        return new GetProductDetailResult(20L, "상품명", null, "작가", "출판사", java.time.LocalDate.of(2026, 1, 1), "소설", null,
+            new BigDecimal("20000"), discountedPrice, 0L, BigDecimal.ZERO, 1, List.of());
     }
 }

@@ -1,5 +1,6 @@
 package com.book.core.product.application.service;
 
+import com.book.core.coupon.application.result.BestCouponResult;
 import com.book.core.coupon.application.usecase.GetBestCouponUseCase;
 import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
 import com.book.core.coupon.application.usecase.GetCouponsUseCase;
@@ -17,8 +18,10 @@ import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
 import com.book.core.product.application.usecase.GetRestockCandidatesUseCase;
 import com.book.core.product.application.usecase.ReceiveProductRestockUseCase;
 import com.book.core.product.application.usecase.RefreshProductPopularitySnapshotUseCase;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -44,11 +47,11 @@ public class ProductService {
     }
 
     public ProductCouponPriceResult getCouponPrice(final GetProductCouponPriceCommand command) {
-        final var product = getProductDetailUseCase.execute(new GetProductDetailCommand(command.productId()));
-        final var couponIds = couponTargetReader.execute(List.of(product.productId()));
-        final var discountedPrice = product.discountedPrice();
+        final GetProductDetailResult product = getProductDetailUseCase.execute(new GetProductDetailCommand(command.productId()));
+        final Set<Long> couponIds = couponTargetReader.execute(List.of(product.productId()));
+        final BigDecimal discountedPrice = product.discountedPrice();
         return bestCouponReader.execute(command.userId(), couponIds, discountedPrice, LocalDateTime.now())
-            .map((final var coupon) -> ProductCouponPriceResult.of(discountedPrice, coupon))
+            .map((final BestCouponResult coupon) -> ProductCouponPriceResult.of(discountedPrice, coupon))
             .orElseGet(() -> ProductCouponPriceResult.withoutCoupon(discountedPrice));
     }
 

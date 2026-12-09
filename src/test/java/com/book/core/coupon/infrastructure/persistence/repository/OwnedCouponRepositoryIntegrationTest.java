@@ -88,7 +88,8 @@ class OwnedCouponRepositoryIntegrationTest {
         deletedOwned.delete();
         ownedCouponJpaRepository.saveAndFlush(deletedOwned);
         assertThat(
-            ownedCouponRepository.findOwnedCouponIds(100L, List.of(valid.id(), expired.id(), inactive.id(), used.id(), deleted.id()), now))
+            ownedCouponRepository.findUsableByCouponIds(100L, List.of(valid.id(), expired.id(), inactive.id(), used.id(), deleted.id()),
+                now))
             .extracting(OwnedCoupon::id).containsExactly(owned.id());
         assertThat(ownedCouponRepository.findActiveByUserId(100L)).extracting(OwnedCoupon::couponId).containsExactlyInAnyOrder(valid.id(),
             expired.id(), inactive.id(), used.id());

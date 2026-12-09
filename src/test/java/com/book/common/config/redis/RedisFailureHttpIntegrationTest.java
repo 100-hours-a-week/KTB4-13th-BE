@@ -1,0 +1,145 @@
+package com.book.common.config.redis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.book.core.auth.application.port.TokenIssuer;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.kafka.KafkaContainer;
+import org.testcontainers.mysql.MySQLContainer;
+
+/**
+ * Redis 컨테이너를 일시정지·재개하며 기능별 장애 정책(ADR-0007)을 HTTP 응답으로 확인합니다. 매진 신호 로컬 캐시를 끄고 매 요청이 Redis 경계를 지나도록
+ * 합니다.<br>
+ * 브레이커는 컨텍스트에서 공유하므로 각 시나리오는 Redis를 재개하고 브레이커가 닫힐 때까지 기다린 뒤 끝냅니다.
+ */
+@SpringBootTest(properties = "coupon.sold-out.fast-path-ttl-ms=0")
+@AutoConfigureMockMvc
+@ActiveProfiles({"test", "mysql-test"})
+@Testcontainers
+@Tag("integration")
+class RedisFailureHttpIntegrationTest {
+    @Container
+    @ServiceConnection
+    static final MySQLContainer mysql = new MySQLContainer("mysql:8.4.8");
+
+    @Container
+    @ServiceConnection
+    static final KafkaContainer kafka = new KafkaContainer("apache/kafka:4.1.2");
+
+    @Container
+    @ServiceConnection(name = "redis")
+    static final GenericContainer<?> redis = new GenericContainer<>("redis:8.0").withExposedPorts(6379);
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private TokenIssuer tokens;
+
+    @Autowired
+    private MeterRegistry meters;
+
+    @Value("${spring.data.redis.timeout}")
+    private Duration commandTimeout;
+
+    /** 첫 연결 초기화도 명령 타임아웃(300ms)을 따르므로, 시나리오 전에 연결이 맺어질 때까지 기다립니다. */
+    @BeforeEach
+    void awaitRedisConnected() {
+        await().atMost(Duration.ofSeconds(10)).ignoreExceptions().until(() -> redisTemplate.hasKey("redis-failure-test:warmup") != null);
+    }
+
+    @AfterEach
+    void resumeRedis() {
+        if (isRedisPaused()) {
+            redis.getDockerClient().unpauseContainerCmd(redis.getContainerId()).exec();
+        }
+    }
+
+    @Test
+    void Redis가_멈추면_쿠폰_발급을_503으로_차단하고_브레이커가_열리면_즉시_응답하며_재개되면_다시_접수한다() throws Exception {
+        final long couponId = 8_647_001L;
+        insertActiveCoupon(couponId, 100);
+        issue(1L, couponId).andExpect(status().isAccepted());
+
+        pauseRedis();
+        for (long userId = 2; userId <= 21; userId++) {
+            expectCouponIssueUnavailable(userId, couponId);
+        }
+        assertThat(redisBreakerState("open")).isOne();
+
+        final long startedAt = System.nanoTime();
+        expectCouponIssueUnavailable(22L, couponId);
+        assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(commandTimeout);
+
+        resumeRedis();
+        final long[] nextUserId = {23L};
+        await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(500))
+            .until(() -> issue(nextUserId[0]++, couponId).andReturn().getResponse().getStatus() == 202 && redisBreakerState("closed") == 1);
+    }
+
+    private void pauseRedis() {
+        redis.getDockerClient().pauseContainerCmd(redis.getContainerId()).exec();
+    }
+
+    private boolean isRedisPaused() {
+        return Boolean.TRUE.equals(redis.getDockerClient().inspectContainerCmd(redis.getContainerId()).exec().getState().getPaused());
+    }
+
+    private double redisBreakerState(final String state) {
+        final Gauge gauge = meters.find("resilience4j.circuitbreaker.state").tags("name", "redis", "state", state).gauge();
+        if (gauge == null) {
+            return 0;
+        }
+        return gauge.value();
+    }
+
+    private void expectCouponIssueUnavailable(final long userId, final long couponId) throws Exception {
+        issue(userId, couponId).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("COUPON_ISSUE_UNAVAILABLE"));
+    }
+
+    private ResultActions issue(final long userId, final long couponId) throws Exception {
+        return mvc.perform(post("/api/v1/coupons/{couponId}/issue", couponId).header(HttpHeaders.AUTHORIZATION,
+            "Bearer " + tokens.issue(userId).accessToken()));
+    }
+
+    private void insertActiveCoupon(final long couponId, final int quantity) {
+        final LocalDateTime now = LocalDateTime.now();
+        jdbc.update("""
+            INSERT INTO coupon (id, name, type, discount, max_use_count, min_order_amount,
+                                starts_at, expired_at, total_quantity, issued_quantity)
+            VALUES (?, 'Redis 장애 테스트 쿠폰', 'FIXED_AMOUNT', 1000, 1, 0, ?, ?, ?, 0)
+            """, couponId, now.minusDays(1), now.plusDays(1), quantity);
+        redisTemplate.opsForValue().set("coupon:" + couponId + ":stock", Integer.toString(quantity));
+    }
+}

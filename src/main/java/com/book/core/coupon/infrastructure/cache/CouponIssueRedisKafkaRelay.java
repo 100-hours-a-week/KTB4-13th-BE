@@ -5,7 +5,6 @@ import static com.book.core.coupon.infrastructure.cache.RedisLuaSupport.longLuaS
 import static com.book.core.coupon.infrastructure.cache.RedisLuaSupport.runForLong;
 import static com.book.core.coupon.infrastructure.cache.RedisLuaSupport.runForStrings;
 
-import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -34,20 +33,20 @@ class CouponIssueRedisKafkaRelay {
     private final KafkaTemplate<String, String> kafka;
     private final String consumer = UUID.randomUUID().toString();
     private String claimCursor = "0-0";
+    private boolean groupReady;
 
     @Value("${coupon.issuance.stream}")
     private String stream;
     @Value("${coupon.kafka.topic}")
     private String topic;
 
-    @PostConstruct
-    void initialize() {
-        runForLong(redis, initScript, List.of(stream), GROUP);
-    }
-
     @Scheduled(fixedDelayString = "${coupon.kafka.relay-delay-ms:100}", scheduler = "couponKafkaExecutor")
     void relay() {
         try {
+            if (!groupReady) {
+                runForLong(redis, initScript, List.of(stream), GROUP);
+                groupReady = true;
+            }
             final List<String> entries = runForStrings(redis, readScript, List.of(stream), GROUP, consumer, claimCursor);
             claimCursor = entries.getFirst();
             final List<CompletableFuture<?>> deliveries = new ArrayList<>();
@@ -62,6 +61,7 @@ class CouponIssueRedisKafkaRelay {
                 redis.opsForStream().acknowledge(stream, GROUP, ids.toArray(String[]::new));
             }
         } catch (final RuntimeException failure) {
+            groupReady = false;
             log.atWarn().addKeyValue("errorType", failure.getClass().getSimpleName()).log("[COUPON] 발행 재시도");
         }
     }

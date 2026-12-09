@@ -16,6 +16,7 @@ import com.book.core.cart.application.command.GetCartCommand;
 import com.book.core.cart.application.command.ModifyCartItemCommand;
 import com.book.core.cart.application.service.CartService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -40,8 +42,12 @@ class CartController implements CartControllerSpec {
 
     @Override
     @PostMapping("/items")
-    public ResponseEntity<ApiResponse<Void>> addCartItem(@UserId final Long userId, @Valid @RequestBody final AddCartItemRequest request) {
-        final AddCartItemCommand command = commandConverter.toAddCartItemCommand(userId, request);
+    public ResponseEntity<ApiResponse<Void>> addCartItem(
+        @UserId final Long userId,
+        @Valid @RequestBody final AddCartItemRequest request,
+        @RequestHeader(name = "Idempotency-Key", required = false) @Pattern(regexp = "[A-Za-z0-9_-]{1,100}") final String requestKey
+    ) {
+        final AddCartItemCommand command = commandConverter.toAddCartItemCommand(userId, request, requestKey);
         cartService.addCartItem(command);
         return ResponseEntity.ok(ApiResponse.ok());
     }

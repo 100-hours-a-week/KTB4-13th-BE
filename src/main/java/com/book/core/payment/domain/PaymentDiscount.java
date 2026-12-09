@@ -50,11 +50,7 @@ public class PaymentDiscount {
 
     /** 주문 금액에 적용되는 실제 쿠폰 할인액을 반환한다. */
     public BigDecimal couponDiscountAmount(final BigDecimal orderPrice) {
-        return switch (couponType) {
-            case NONE -> BigDecimal.ZERO;
-            case FIXED_AMOUNT -> couponDiscount;
-            case PERCENT_RATE -> orderPrice.multiply(couponDiscount);
-        };
+        return couponType.discountAmount(couponDiscount, orderPrice);
     }
 
     public BigDecimal paidAmount(final BigDecimal orderPrice) {

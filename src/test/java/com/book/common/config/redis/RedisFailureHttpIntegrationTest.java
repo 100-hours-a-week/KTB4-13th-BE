@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.book.core.auth.application.port.TokenIssuer;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.AfterEach;
@@ -22,6 +23,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -34,10 +36,10 @@ import org.testcontainers.mysql.MySQLContainer;
 
 /**
  * Redis 컨테이너를 일시정지·재개하며 기능별 장애 정책(ADR-0007)을 HTTP 응답으로 확인합니다. 매진 신호 로컬 캐시를 끄고 매 요청이 Redis 경계를 지나도록
- * 합니다.<br>
+ * 합니다. 주문 재고 Redis 락도 켜서 주문 생성이 락 경계를 지나도록 합니다.<br>
  * 브레이커는 컨텍스트에서 공유하므로 각 시나리오는 Redis를 재개하고 브레이커가 닫힐 때까지 기다린 뒤 끝냅니다.
  */
-@SpringBootTest(properties = "coupon.sold-out.fast-path-ttl-ms=0")
+@SpringBootTest(properties = {"coupon.sold-out.fast-path-ttl-ms=0", "app.product.inventory.redis-lock.enabled=true"})
 @AutoConfigureMockMvc
 @ActiveProfiles({"test", "mysql-test"})
 @Testcontainers
@@ -69,6 +71,9 @@ class RedisFailureHttpIntegrationTest {
 
     @Autowired
     private MeterRegistry meters;
+
+    @Autowired
+    private RedisCircuitBreaker redisCircuitBreaker;
 
     @Value("${spring.data.redis.timeout}")
     private Duration commandTimeout;
@@ -141,5 +146,65 @@ class RedisFailureHttpIntegrationTest {
             VALUES (?, 'Redis 장애 테스트 쿠폰', 'FIXED_AMOUNT', 1000, 1, 0, ?, ?, ?, 0)
             """, couponId, now.minusDays(1), now.plusDays(1), quantity);
         redisTemplate.opsForValue().set("coupon:" + couponId + ":stock", Integer.toString(quantity));
+    }
+
+    @Test
+    void 재고_락이_켜진_주문은_Redis가_멈춰도_락_없이_생성되고_재고를_넘는_주문은_여전히_실패한다() throws Exception {
+        final long userId = 8_650_001L;
+        final long productId = 8_650_101L;
+        insertOrderableProduct(userId, productId, 1);
+        final long bypassedBefore = inventoryLockAcquisitions("bypassed");
+
+        pauseRedis();
+        order(userId, productId).andExpect(status().isOk());
+        order(userId, productId).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("E8001"));
+
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM product_inventory WHERE product_id = ?", Integer.class, productId))
+            .isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE user_id = ?", Integer.class, userId)).isOne();
+        assertThat(inventoryLockAcquisitions("bypassed") - bypassedBefore).isEqualTo(2);
+
+        resumeRedis();
+        awaitRedisBreakerClosed();
+    }
+
+    /** 앞선 장애로 브레이커가 열렸다면 Redis 호출로 시험 상태를 거쳐 닫힐 때까지 기다립니다. */
+    private void awaitRedisBreakerClosed() {
+        await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(500))
+            .until(() -> redisBreakerState("closed") == 1 || probeRedisThroughBreaker());
+    }
+
+    private boolean probeRedisThroughBreaker() {
+        redisCircuitBreaker.call(() -> redisTemplate.hasKey("redis-failure-test:probe"), () -> null);
+        return false;
+    }
+
+    private long inventoryLockAcquisitions(final String result) {
+        final Timer timer = meters.find("product.inventory.redis.lock.acquire").tags("result", result).timer();
+        if (timer == null) {
+            return 0;
+        }
+        return timer.count();
+    }
+
+    private ResultActions order(final long userId, final long productId) throws Exception {
+        return mvc.perform(post("/api/v1/orders/checkout").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(userId).accessToken())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"items\":[{\"itemId\":" + productId + ",\"quantity\":1}]}"));
+    }
+
+    private void insertOrderableProduct(final long userId, final long productId, final int onHandQuantity) {
+        jdbc.update("INSERT INTO users (id, nickname) VALUES (?, ?)", userId, "redis-failure" + userId);
+        jdbc.update("INSERT INTO carts (user_id) VALUES (?)", userId);
+        jdbc.update("""
+            INSERT INTO books (id, title, author, publisher, category, published_at)
+            VALUES (?, 'Redis 장애 테스트 책', '작가', '출판사', '소설', '2026-01-01')
+            """, productId);
+        jdbc.update("""
+            INSERT INTO products (id, book_id, name, sale_price, discounted_price, cost_price)
+            VALUES (?, ?, 'Redis 장애 테스트 상품', 20000, 18000, 10000)
+            """, productId, productId);
+        jdbc.update("INSERT INTO product_inventory (product_id, on_hand_quantity) VALUES (?, ?)", productId, onHandQuantity);
+        jdbc.update("INSERT INTO cart_item (cart_id, product_id, quantity) SELECT id, ?, 1 FROM carts WHERE user_id = ?", productId,
+            userId);
     }
 }

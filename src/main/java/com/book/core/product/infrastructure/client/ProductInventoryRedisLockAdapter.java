@@ -1,5 +1,6 @@
 package com.book.core.product.infrastructure.client;
 
+import com.book.common.config.redis.RedisCircuitBreaker;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.port.ProductInventoryLockPort;
@@ -35,8 +36,14 @@ public class ProductInventoryRedisLockAdapter implements ProductInventoryLockPor
     private static final RedisScript<Long> RELEASE_LOCK_SCRIPT = RedisScript.of(new ClassPathResource("lua/release-lock.lua"), Long.class);
 
     private final StringRedisTemplate redisTemplate;
+    private final RedisCircuitBreaker redisCircuitBreaker;
     private final MeterRegistry meterRegistry;
 
+    /**
+     * 상품별 Redis 락을 상품 ID 순서로 획득합니다.<br>
+     * 브레이커가 열려 있거나 Redis 연결·타임아웃으로 실패하면 획득한 락을 놓고 빈 결과로 락 없이 진행합니다(ADR-0007). 재고 정합성은 DB 조건부 예약이 보장합니다.
+     * 락 대기 시간 초과는 우회하지 않고 실패합니다.
+     */
     @Override
     public Map<Long, String> acquireAll(final List<Long> productIds) {
         final Timer.Sample timer = Timer.start(meterRegistry);
@@ -49,6 +56,11 @@ public class ProductInventoryRedisLockAdapter implements ProductInventoryLockPor
             }
             recordAcquisition(timer, "acquired");
             return Collections.unmodifiableMap(new LinkedHashMap<>(acquiredTokens));
+        } catch (final RedisLockUnavailableException exception) {
+            releaseAcquiredLocks(acquiredTokens);
+            recordAcquisition(timer, "bypassed");
+            log.atWarn().addKeyValue("productIds", productIds).log("[INVENTORY] Redis를 쓸 수 없어 재고 락 없이 주문을 진행합니다.");
+            return Map.of();
         } catch (final CoreException exception) {
             releaseAcquiredLocks(acquiredTokens);
             final String result = exception.errorCode() == ErrorCode.PRODUCT_INVENTORY_LOCK_TIMEOUT ? "timeout" : "unavailable";
@@ -67,7 +79,10 @@ public class ProductInventoryRedisLockAdapter implements ProductInventoryLockPor
         Collections.reverse(locks);
         for (final Map.Entry<Long, String> lock : locks) {
             try {
-                redisTemplate.execute(RELEASE_LOCK_SCRIPT, List.of(lockKey(lock.getKey())), lock.getValue());
+                redisCircuitBreaker.call(() -> redisTemplate.execute(RELEASE_LOCK_SCRIPT, List.of(lockKey(lock.getKey())), lock.getValue()),
+                    () -> {
+                        throw new RedisLockUnavailableException();
+                    });
             } catch (final RuntimeException exception) {
                 log.atError().addKeyValue("productId", lock.getKey()).log("[INVENTORY] Redis 재고 락 해제에 실패했습니다. TTL 만료까지 락이 유지됩니다.",
                     exception);
@@ -79,7 +94,11 @@ public class ProductInventoryRedisLockAdapter implements ProductInventoryLockPor
         final String token = UUID.randomUUID().toString();
         final String key = lockKey(productId);
         while (System.nanoTime() < deadline) {
-            final Boolean acquired = redisTemplate.opsForValue().setIfAbsent(key, token, Duration.ofMillis(LOCK_TTL_MILLIS));
+            final Boolean acquired =
+                redisCircuitBreaker.call(() -> redisTemplate.opsForValue().setIfAbsent(key, token, Duration.ofMillis(LOCK_TTL_MILLIS)),
+                    () -> {
+                        throw new RedisLockUnavailableException();
+                    });
             if (Boolean.TRUE.equals(acquired)) {
                 if (System.nanoTime() >= deadline) {
                     releaseLock(productId, token);
@@ -122,5 +141,12 @@ public class ProductInventoryRedisLockAdapter implements ProductInventoryLockPor
 
     private String lockKey(final Long productId) {
         return LOCK_KEY_PREFIX + productId;
+    }
+
+    /** 브레이커가 Redis 호출을 막았거나 Redis 연결·타임아웃으로 실패했음을 락 획득 흐름에 알립니다. */
+    private static final class RedisLockUnavailableException extends RuntimeException {
+        private RedisLockUnavailableException() {
+            super(null, null, false, false);
+        }
     }
 }

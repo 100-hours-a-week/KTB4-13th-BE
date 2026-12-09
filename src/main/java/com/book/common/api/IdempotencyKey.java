@@ -2,6 +2,7 @@ package com.book.common.api;
 
 import jakarta.validation.Constraint;
 import jakarta.validation.Payload;
+import jakarta.validation.ReportAsSingleViolation;
 import jakarta.validation.constraints.Pattern;
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
@@ -13,6 +14,7 @@ import java.lang.annotation.Target;
 @Documented
 @Pattern(regexp = "[A-Za-z0-9_-]{1,100}")
 @Constraint(validatedBy = {})
+@ReportAsSingleViolation
 @Target(ElementType.PARAMETER)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface IdempotencyKey {

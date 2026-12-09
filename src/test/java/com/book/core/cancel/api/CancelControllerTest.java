@@ -160,7 +160,8 @@ class CancelControllerTest {
             .andExpect(jsonPath("$.paths['/api/v1/cancel'].post.parameters[0].name").value("Idempotency-Key"))
             .andExpect(jsonPath("$.paths['/api/v1/cancel'].post.parameters[0].required").value(true))
             .andExpect(jsonPath("$.paths['/api/v1/cancel'].post.parameters[0].schema.pattern").value("[A-Za-z0-9_-]{1,100}"))
-            .andExpect(jsonPath("$.paths['/api/v1/partial-cancel'].post").exists());
+            .andExpect(jsonPath("$.paths['/api/v1/partial-cancel'].post.parameters[0].required").value(true))
+            .andExpect(jsonPath("$.paths['/api/v1/partial-cancel'].post.parameters[0].schema.pattern").value("[A-Za-z0-9_-]{1,100}"));
     }
 
     private void authenticate() {

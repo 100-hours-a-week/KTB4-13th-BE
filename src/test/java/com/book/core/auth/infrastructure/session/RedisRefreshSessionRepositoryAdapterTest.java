@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.spy;
 
+import com.book.common.config.redis.RedisCircuitBreaker;
 import com.book.common.exception.BusinessException;
 import com.book.common.exception.ErrorCode;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -40,8 +41,8 @@ class RedisRefreshSessionRepositoryAdapterTest {
         connection.afterPropertiesSet();
         connection.start();
         redis = new StringRedisTemplate(connection);
-        firstAdapter = new RedisRefreshSessionRepositoryAdapter(redis, new SimpleMeterRegistry());
-        secondAdapter = new RedisRefreshSessionRepositoryAdapter(redis, new SimpleMeterRegistry());
+        firstAdapter = new RedisRefreshSessionRepositoryAdapter(redis, new SimpleMeterRegistry(), newBreaker());
+        secondAdapter = new RedisRefreshSessionRepositoryAdapter(redis, new SimpleMeterRegistry(), newBreaker());
     }
 
     @AfterAll
@@ -196,7 +197,8 @@ class RedisRefreshSessionRepositoryAdapterTest {
         unavailable.afterPropertiesSet();
         unavailable.start();
         try {
-            final var adapter = new RedisRefreshSessionRepositoryAdapter(new StringRedisTemplate(unavailable), new SimpleMeterRegistry());
+            final var adapter =
+                new RedisRefreshSessionRepositoryAdapter(new StringRedisTemplate(unavailable), new SimpleMeterRegistry(), newBreaker());
             assertThatThrownBy(() -> adapter.revoke(1003L)).isInstanceOfSatisfying(BusinessException.class,
                 (final var exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.AUTH_SESSION_UNAVAILABLE));
         } finally {
@@ -211,11 +213,15 @@ class RedisRefreshSessionRepositoryAdapterTest {
             throw new RedisConnectionFailureException("simulated lost response");
         }).when(uncertainRedis).delete(key);
         final var meters = new SimpleMeterRegistry();
-        final var adapter = new RedisRefreshSessionRepositoryAdapter(uncertainRedis, meters);
+        final var adapter = new RedisRefreshSessionRepositoryAdapter(uncertainRedis, meters, newBreaker());
         assertThatThrownBy(() -> adapter.revoke(1003L)).isInstanceOfSatisfying(BusinessException.class,
             (final var exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.AUTH_SESSION_UNAVAILABLE));
         assertThat(redis.hasKey(key)).isFalse();
         assertThat(meters.counter("auth.refresh_session.redis_result_unconfirmed", "operation", "revoke").count()).isEqualTo(1);
         assertThat(meters.find("auth.refresh_session.transaction_not_committed").counter()).isNull();
+    }
+
+    private static RedisCircuitBreaker newBreaker() {
+        return new RedisCircuitBreaker(new SimpleMeterRegistry());
     }
 }

@@ -6,14 +6,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.book.core.auth.api.cookie.RefreshTokenCookieFactory;
 import com.book.core.auth.application.port.TokenIssuer;
-import com.book.core.coupon.application.result.CouponIssueState;
+import com.book.core.auth.application.usecase.CreateLoginSessionUseCase;
 import com.book.core.coupon.application.result.CouponIssueState.Stock;
+import com.book.core.coupon.application.result.CouponIssueState;
 import com.book.core.coupon.application.usecase.GetCouponIssuePolicyUseCase;
+import com.book.core.user.application.port.UserRepositoryPort;
+import com.book.core.user.domain.User;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.AfterEach;
@@ -249,5 +254,45 @@ class RedisFailureHttpIntegrationTest {
             return 0;
         }
         return counter.count();
+    }
+
+    @Test
+    void Redis가_멈추면_토큰_재발급을_503으로_차단하고_브레이커가_열리면_즉시_응답하며_재개되면_다시_재발급한다(
+        @Autowired final UserRepositoryPort users,
+        @Autowired final CreateLoginSessionUseCase login
+    ) throws Exception {
+        final Long userId = users.save(User.create("Redis장애재발급")).id();
+
+        pauseRedis();
+        for (int attempt = 0; attempt < 40 && redisBreakerState("open") != 1; attempt++) {
+            expectAuthSessionUnavailable(tokens.issue(userId).refreshToken());
+        }
+        assertThat(redisBreakerState("open")).isOne();
+
+        // 재발급은 Redis 호출 전에 DB 잠금과 토큰 서명을 거치므로, 부하로 인한 흔들림을 걸러 가장 빠른 응답을 명령 타임아웃과 비교합니다.
+        Duration fastest = commandTimeout.multipliedBy(10);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            final String refreshToken = tokens.issue(userId).refreshToken();
+            final long startedAt = System.nanoTime();
+            expectAuthSessionUnavailable(refreshToken);
+            final Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+            if (elapsed.compareTo(fastest) < 0) {
+                fastest = elapsed;
+            }
+        }
+        assertThat(fastest).isLessThan(commandTimeout);
+
+        resumeRedis();
+        await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(500)).ignoreExceptions()
+            .until(() -> reissue(login.execute(userId).refreshToken()).andReturn().getResponse().getStatus() == 200
+                && redisBreakerState("closed") == 1);
+    }
+
+    private void expectAuthSessionUnavailable(final String refreshToken) throws Exception {
+        reissue(refreshToken).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("AUTH_SESSION_UNAVAILABLE"));
+    }
+
+    private ResultActions reissue(final String refreshToken) throws Exception {
+        return mvc.perform(post("/api/v1/auth/reissue").cookie(new Cookie(RefreshTokenCookieFactory.COOKIE_NAME, refreshToken)));
     }
 }

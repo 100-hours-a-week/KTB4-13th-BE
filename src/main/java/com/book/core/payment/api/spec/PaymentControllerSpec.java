@@ -1,5 +1,6 @@
 package com.book.core.payment.api.spec;
 
+import com.book.common.api.IdempotencyKey;
 import com.book.common.api.RequiresSecurity;
 import com.book.common.response.ApiResponse;
 import com.book.core.payment.api.request.CreatePaymentRequest;
@@ -11,7 +12,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -24,7 +24,7 @@ public interface PaymentControllerSpec {
     ResponseEntity<ApiResponse<CreatePaymentResponse>> create(
         @Parameter(hidden = true) final Long userId,
         @Valid final CreatePaymentRequest request,
-        @RequestHeader("Idempotency-Key") @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{1,100}") final String requestKey
+        @RequestHeader("Idempotency-Key") @IdempotencyKey final String requestKey
     );
 
     @Operation(summary = "결제 성공 콜백", description = "orderKey에 결제 생성 응답의 pgOrderId를 전달합니다. 0원 결제는 paymentKey를 생략할 수 있습니다.")

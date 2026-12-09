@@ -125,15 +125,20 @@ class GetBestCouponUseCaseTest {
     }
 
     @Test
-    void 할인액이_판매가보다_큰_쿠폰은_뺀다() {
-        coupons(fixed(1L, "20000"), fixed(2L, "1000"));
+    void 판매가를_초과하는_할인액은_판매가까지만_적용한다() {
+        coupons(fixed(1L, "15000"), fixed(2L, "1000"));
+        owned(1L);
 
-        assertThat(useCase.execute(USER_ID, Set.of(1L, 2L), SALE_PRICE, now)).map(BestCouponResult::couponId).contains(2L);
+        assertThat(useCase.execute(USER_ID, Set.of(1L, 2L), new BigDecimal("10000"), now))
+            .hasValueSatisfying((final BestCouponResult best) -> {
+                assertThat(best.couponId()).isEqualTo(1L);
+                assertThat(best.discountAmount()).isEqualByComparingTo("10000");
+            });
     }
 
     @Test
-    void 할인액이_같으면_보유_쿠폰을_먼저_고른다() {
-        coupons(fixed(1L, "1000"), fixed(2L, "1000"));
+    void 할인_상한_적용_후_할인액이_같으면_보유_쿠폰을_먼저_고른다() {
+        coupons(fixed(1L, "20000"), fixed(2L, "18000"));
         owned(2L);
 
         assertThat(useCase.execute(USER_ID, Set.of(1L, 2L), SALE_PRICE, now)).map(BestCouponResult::couponId).contains(2L);

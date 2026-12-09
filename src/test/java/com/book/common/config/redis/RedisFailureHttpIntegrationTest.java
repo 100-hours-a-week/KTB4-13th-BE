@@ -7,6 +7,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.book.core.auth.application.port.TokenIssuer;
+import com.book.core.coupon.application.result.CouponIssueState;
+import com.book.core.coupon.application.result.CouponIssueState.Stock;
+import com.book.core.coupon.application.usecase.GetCouponIssuePolicyUseCase;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -206,5 +210,44 @@ class RedisFailureHttpIntegrationTest {
         jdbc.update("INSERT INTO product_inventory (product_id, on_hand_quantity) VALUES (?, ?)", productId, onHandQuantity);
         jdbc.update("INSERT INTO cart_item (cart_id, product_id, quantity) SELECT id, ?, 1 FROM carts WHERE user_id = ?", productId,
             userId);
+    }
+
+    @Test
+    void Redis가_멈추면_쿠폰_발급_정책을_DB에서_읽고_브레이커가_열리면_즉시_우회하며_재개되면_다시_캐시를_읽는다(
+        @Autowired final GetCouponIssuePolicyUseCase issuePolicies
+    ) {
+        final long couponId = 8_649_001L;
+        insertActiveCoupon(couponId, 100);
+        assertThat(issuePolicies.execute(couponId).policy().soldOut()).isFalse();
+        jdbc.update("UPDATE coupon SET issued_quantity = total_quantity WHERE id = ?", couponId);
+        final double bypassedBefore = issuePolicyRedisBypassCount();
+
+        pauseRedis();
+        for (int call = 0; call < 20; call++) {
+            expectSoldOutPolicyFromDatabase(issuePolicies.execute(couponId));
+        }
+        assertThat(redisBreakerState("open")).isOne();
+
+        final long startedAt = System.nanoTime();
+        expectSoldOutPolicyFromDatabase(issuePolicies.execute(couponId));
+        assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(commandTimeout);
+        assertThat(issuePolicyRedisBypassCount() - bypassedBefore).isEqualTo(21);
+
+        resumeRedis();
+        await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(500))
+            .until(() -> issuePolicies.execute(couponId).stock() != Stock.UNKNOWN && redisBreakerState("closed") == 1);
+    }
+
+    private static void expectSoldOutPolicyFromDatabase(final CouponIssueState issueState) {
+        assertThat(issueState.policy().soldOut()).isTrue();
+        assertThat(issueState.stock()).isEqualTo(Stock.UNKNOWN);
+    }
+
+    private double issuePolicyRedisBypassCount() {
+        final Counter counter = meters.find("coupon.issue_policy.redis_bypass").counter();
+        if (counter == null) {
+            return 0;
+        }
+        return counter.count();
     }
 }

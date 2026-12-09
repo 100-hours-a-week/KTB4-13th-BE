@@ -31,8 +31,12 @@ class CartModifyUseCaseTest {
     private final CartRepositoryPort cartRepository = mock(CartRepositoryPort.class);
     private final FakeCartItemRepository cartItemRepository = new FakeCartItemRepository();
     private final FakeProductRepository productRepository = new FakeProductRepository();
-    private final ModifyCartItemUseCase useCase =
-        new ModifyCartItemUseCase(cartRepository, cartItemRepository, new GetProductDetailUseCase(productRepository));
+    private final ModifyCartItemUseCase useCase = new ModifyCartItemUseCase(cartRepository, cartItemRepository);
+    private final GetProductDetailUseCase productDetail = new GetProductDetailUseCase(productRepository);
+
+    private void execute(final ModifyCartItemCommand command) {
+        useCase.execute(command, productDetail::validateAvailableStock);
+    }
 
     @BeforeEach
     void setUpCart() {
@@ -45,14 +49,14 @@ class CartModifyUseCaseTest {
         cartItemRepository.item = item;
         cartItemRepository.ownerUserId = 42L;
 
-        useCase.execute(new ModifyCartItemCommand(42L, 11L, 4));
+        execute(new ModifyCartItemCommand(42L, 11L, 4));
 
         assertThat(item.quantity()).isEqualTo(4);
     }
 
     @Test
     void 존재하지_않는_장바구니_상품은_변경하지_않는다() {
-        assertThatThrownBy(() -> useCase.execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
+        assertThatThrownBy(() -> execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
             exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.CART_ITEM_NOT_FOUND));
     }
 
@@ -63,7 +67,7 @@ class CartModifyUseCaseTest {
         cartItemRepository.item = item;
         cartItemRepository.ownerUserId = 42L;
 
-        assertThatThrownBy(() -> useCase.execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
+        assertThatThrownBy(() -> execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
             exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.CART_ITEM_NOT_FOUND));
 
         assertThat(item.quantity()).isEqualTo(2);
@@ -75,7 +79,7 @@ class CartModifyUseCaseTest {
         cartItemRepository.item = item;
         cartItemRepository.ownerUserId = 7L;
 
-        assertThatThrownBy(() -> useCase.execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
+        assertThatThrownBy(() -> execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
             exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.CART_ITEM_NOT_FOUND));
 
         assertThat(item.quantity()).isEqualTo(2);
@@ -88,7 +92,7 @@ class CartModifyUseCaseTest {
         cartItemRepository.ownerUserId = 42L;
         productRepository.product = product(3);
 
-        assertThatThrownBy(() -> useCase.execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
+        assertThatThrownBy(() -> execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
             exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.INSUFFICIENT_PRODUCT_STOCK));
 
         assertThat(item.quantity()).isEqualTo(2);
@@ -101,7 +105,7 @@ class CartModifyUseCaseTest {
         cartItemRepository.ownerUserId = 42L;
         productRepository.product = null;
 
-        assertThatThrownBy(() -> useCase.execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
+        assertThatThrownBy(() -> execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
             exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.PRODUCT_NOT_FOUND));
 
         assertThat(item.quantity()).isEqualTo(2);
@@ -114,7 +118,7 @@ class CartModifyUseCaseTest {
         cartItemRepository.ownerUserId = 42L;
         productRepository.product.delete();
 
-        assertThatThrownBy(() -> useCase.execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
+        assertThatThrownBy(() -> execute(new ModifyCartItemCommand(42L, 11L, 4))).isInstanceOfSatisfying(CoreException.class,
             exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.PRODUCT_NOT_FOUND));
 
         assertThat(item.quantity()).isEqualTo(2);
@@ -127,7 +131,7 @@ class CartModifyUseCaseTest {
         cartItemRepository.ownerUserId = 42L;
         productRepository.product = product(0);
 
-        assertThatThrownBy(() -> useCase.execute(new ModifyCartItemCommand(42L, 11L, 0))).isInstanceOfSatisfying(CoreException.class,
+        assertThatThrownBy(() -> execute(new ModifyCartItemCommand(42L, 11L, 0))).isInstanceOfSatisfying(CoreException.class,
             exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.INVALID_CART_ITEM_QUANTITY));
 
         assertThat(item.quantity()).isEqualTo(2);

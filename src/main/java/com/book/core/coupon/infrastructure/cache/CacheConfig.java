@@ -27,8 +27,9 @@ public class CacheConfig {
         final RedisCircuitBreaker redisCircuitBreaker
     ) {
         return Caffeine.newBuilder().expireAfterWrite(Duration.ofMillis(soldOutProperties.fastPathTtlMs())).maximumSize(MAX_TRACKED_COUPONS)
-            .build((final String key) -> redisCircuitBreaker.call(() -> Boolean.TRUE.equals(redisTemplate.hasKey(key)), () -> {
-                throw new CoreException(ErrorCode.COUPON_ISSUE_UNAVAILABLE);
-            }));
+            .build((final String key) -> redisCircuitBreaker.call(() -> Boolean.TRUE.equals(redisTemplate.hasKey(key)),
+                (final RuntimeException cause) -> {
+                    throw new CoreException(ErrorCode.COUPON_ISSUE_UNAVAILABLE, cause);
+                }));
     }
 }

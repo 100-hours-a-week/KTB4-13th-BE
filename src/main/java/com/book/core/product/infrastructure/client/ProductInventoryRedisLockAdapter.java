@@ -4,6 +4,7 @@ import com.book.common.config.redis.RedisCircuitBreaker;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.port.ProductInventoryLockPort;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
@@ -96,7 +97,8 @@ public class ProductInventoryRedisLockAdapter implements ProductInventoryLockPor
         while (System.nanoTime() < deadline) {
             final Boolean acquired =
                 redisCircuitBreaker.call(() -> redisTemplate.opsForValue().setIfAbsent(key, token, Duration.ofMillis(LOCK_TTL_MILLIS)),
-                    () -> {
+                    (final RuntimeException cause) -> {
+                        markUnconfirmedLock(productId, token, cause, acquiredTokens);
                         throw new RedisLockUnavailableException();
                     });
             if (Boolean.TRUE.equals(acquired)) {
@@ -110,6 +112,22 @@ public class ProductInventoryRedisLockAdapter implements ProductInventoryLockPor
             pauseBeforeRetry(deadline);
         }
         throw new CoreException(ErrorCode.PRODUCT_INVENTORY_LOCK_TIMEOUT);
+    }
+
+    /**
+     * 락 획득 응답을 받지 못했어도 Redis에는 락이 잡혔을 수 있으므로 해제 대상에 넣습니다. 해제 Lua는 토큰을 비교하므로 다른 요청의 락은 지우지 않습니다.<br>
+     * 브레이커가 열려 호출하지 않았다면 잡힌 락이 없으므로 넣지 않습니다.
+     */
+    private static void markUnconfirmedLock(
+        final Long productId,
+        final String token,
+        final RuntimeException cause,
+        final Map<Long, String> acquiredTokens
+    ) {
+        if (cause instanceof CallNotPermittedException) {
+            return;
+        }
+        acquiredTokens.put(productId, token);
     }
 
     private void pauseBeforeRetry(final long deadline) {

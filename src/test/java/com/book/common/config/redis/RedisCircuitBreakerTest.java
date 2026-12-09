@@ -3,6 +3,7 @@ package com.book.common.config.redis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -53,5 +54,23 @@ class RedisCircuitBreakerTest {
 
         assertThat(breaker.call(() -> (long) redisCalls.incrementAndGet(), () -> -99L)).isOne();
         assertThat(redisCalls).hasValue(1);
+    }
+
+    @Test
+    void 대체_처리는_Redis_원인_예외를_받고_브레이커가_열린_뒤에는_호출_거절_예외를_받는다() {
+        final QueryTimeoutException timeout = new QueryTimeoutException("timeout");
+        final RuntimeException failedCause = breaker.call(() -> {
+            throw timeout;
+        }, (final RuntimeException cause) -> cause);
+        assertThat(failedCause).isSameAs(timeout);
+
+        for (int call = 1; call < MINIMUM_CALLS; call++) {
+            breaker.call(() -> {
+                throw new QueryTimeoutException("timeout");
+            }, () -> -1L);
+        }
+        final RuntimeException rejectedCause = breaker.call(() -> new IllegalStateException("Redis를 호출하면 안 됩니다."),
+            (final RuntimeException cause) -> cause);
+        assertThat(rejectedCause).isInstanceOf(CallNotPermittedException.class);
     }
 }

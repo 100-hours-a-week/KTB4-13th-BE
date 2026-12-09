@@ -14,6 +14,8 @@ import com.book.core.coupon.application.result.CouponIssueState;
 import com.book.core.coupon.application.usecase.GetCouponIssuePolicyUseCase;
 import com.book.core.user.application.port.UserRepositoryPort;
 import com.book.core.user.domain.User;
+import com.github.benmanes.caffeine.cache.LoadingCache;
+import com.github.benmanes.caffeine.cache.Policy.FixedExpiration;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -87,7 +89,7 @@ class RedisFailureHttpIntegrationTest {
     @Value("${spring.data.redis.timeout}")
     private Duration commandTimeout;
 
-    /** 첫 연결 초기화도 명령 타임아웃(300ms)을 따르므로, 시나리오 전에 연결이 맺어질 때까지 기다립니다. */
+    /** 앞선 시나리오의 일시정지·재개 뒤에도 연결이 다시 맺어진 상태에서 시작하도록 기다립니다. */
     @BeforeEach
     void awaitRedisConnected() {
         await().atMost(Duration.ofSeconds(10)).ignoreExceptions().until(() -> redisTemplate.hasKey("redis-failure-test:warmup") != null);
@@ -294,5 +296,36 @@ class RedisFailureHttpIntegrationTest {
 
     private ResultActions reissue(final String refreshToken) throws Exception {
         return mvc.perform(post("/api/v1/auth/reissue").cookie(new Cookie(RefreshTokenCookieFactory.COOKIE_NAME, refreshToken)));
+    }
+
+    /**
+     * 이 클래스는 매진 신호 로컬 캐시를 끄고 돌므로, 이 시나리오에서만 캐시 TTL을 늘려 '매진 아님'이 캐시된 상태를 만듭니다.<br>
+     * 캐시가 남아 있으면 매진 신호 조회는 Redis를 건너뛰므로, 503은 쿠폰 발급 접수 Adapter의 차단에서 나옵니다.
+     */
+    @Test
+    void 매진_신호_로컬_캐시에_매진_아님이_남아_있으면_Redis가_멈춘_뒤_쿠폰_발급_접수에서_503으로_차단한다(
+        @Autowired final LoadingCache<String, Boolean> couponSoldOutCache
+    ) throws Exception {
+        final long couponId = 8_647_002L;
+        final String soldOutKey = "coupon:" + couponId + ":sold_out";
+        insertActiveCoupon(couponId, 100);
+        final FixedExpiration<String, Boolean> fastPathTtl = couponSoldOutCache.policy().expireAfterWrite().orElseThrow();
+        final Duration originalTtl = fastPathTtl.getExpiresAfter();
+        fastPathTtl.setExpiresAfter(Duration.ofMinutes(1));
+        try {
+            issue(1L, couponId).andExpect(status().isAccepted());
+            assertThat(couponSoldOutCache.policy().getIfPresentQuietly(soldOutKey)).isFalse();
+
+            pauseRedis();
+            expectCouponIssueUnavailable(2L, couponId);
+
+            assertThat(couponSoldOutCache.policy().getIfPresentQuietly(soldOutKey)).isFalse();
+        } finally {
+            fastPathTtl.setExpiresAfter(originalTtl);
+            couponSoldOutCache.invalidate(soldOutKey);
+        }
+
+        resumeRedis();
+        awaitRedisBreakerClosed();
     }
 }

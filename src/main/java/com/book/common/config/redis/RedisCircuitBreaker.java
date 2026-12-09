@@ -8,6 +8,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.micrometer.tagged.TaggedCircuitBreakerMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -37,11 +38,19 @@ public class RedisCircuitBreaker {
      * 차단하는 Adapter는 {@code whenUnavailable}에서 {@code CoreException}을 던집니다. 그 밖의 예외는 그대로 전파합니다.
      */
     public <T> T call(final Supplier<T> redisCall, final Supplier<T> whenUnavailable) {
+        return call(redisCall, (final RuntimeException cause) -> whenUnavailable.get());
+    }
+
+    /**
+     * {@link #call(Supplier, Supplier)}와 같고, 대체 처리에 원인 예외를 넘깁니다.<br>
+     * 원인은 Redis 연결·타임아웃 예외이거나, 브레이커가 열려 호출하지 않았다면 {@link CallNotPermittedException}입니다.
+     */
+    public <T> T call(final Supplier<T> redisCall, final Function<RuntimeException, T> whenUnavailable) {
         try {
             return circuitBreaker.executeSupplier(redisCall);
         } catch (final RuntimeException exception) {
             if (exception instanceof CallNotPermittedException || isRedisUnavailable(exception)) {
-                return whenUnavailable.get();
+                return whenUnavailable.apply(exception);
             }
             throw exception;
         }

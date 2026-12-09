@@ -97,8 +97,8 @@ class RedisRefreshSessionRepositoryAdapter implements RefreshSessionRepository {
     /** 브레이커가 열려 있으면 Redis를 호출하지 않고 바로 차단합니다. 호출했지만 결과를 확인하지 못한 경우에만 결과 미확인으로 기록합니다. */
     private <T> T invoke(final String operation, final Supplier<T> action) {
         try {
-            return redisCircuitBreaker.call(() -> recordUnconfirmed(operation, action), () -> {
-                throw new BusinessException(ErrorCode.AUTH_SESSION_UNAVAILABLE);
+            return redisCircuitBreaker.call(() -> recordUnconfirmed(operation, action), (final RuntimeException cause) -> {
+                throw new BusinessException(ErrorCode.AUTH_SESSION_UNAVAILABLE, cause);
             });
         } catch (final DataAccessException exception) {
             throw new BusinessException(ErrorCode.AUTH_SESSION_UNAVAILABLE, exception);

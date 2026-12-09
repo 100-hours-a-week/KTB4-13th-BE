@@ -35,8 +35,9 @@ public class CouponIssueStreamAdapter implements CouponIssueQueuePort {
         final List<String> keys = List.of(prefix + "stock", prefix + "sold_out", prefix + "reservations", stream);
         final String payload = objectMapper.writeValueAsString(issue);
         final long result = redisCircuitBreaker.call(
-            () -> runForLong(redis, reserveScript, keys, issue.userId(), soldOutProperties.ttlSeconds(), payload), () -> {
-                throw new CoreException(ErrorCode.COUPON_ISSUE_UNAVAILABLE);
+            () -> runForLong(redis, reserveScript, keys, issue.userId(), soldOutProperties.ttlSeconds(), payload),
+            (final RuntimeException cause) -> {
+                throw new CoreException(ErrorCode.COUPON_ISSUE_UNAVAILABLE, cause);
             });
         return switch ((int) result) {
             case 1 -> Reservation.ACCEPTED;

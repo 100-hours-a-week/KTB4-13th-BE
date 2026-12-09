@@ -176,16 +176,17 @@ private CouponIssueState getOrLoad(
 
 ### 변수와 매개변수에 `final`을 명시했는가?
 
-- 재할당하지 않는 지역 변수에는 `final`을 명시합니다. `final var` 선언과 향상된 `for`문의 변수도 포함합니다. 사실상 final인 상태만으로는 이 규칙을 충족하지 않습니다.
+- 재할당하지 않는 지역 변수에는 `final`을 명시합니다. 향상된 `for`문의 변수도 포함합니다. 사실상 final인 상태만으로는 이 규칙을 충족하지 않습니다.
+- 지역 변수, 향상된 `for`문의 변수, 람다 매개변수에 `var`를 사용하지 않고 타입을 명시합니다.
 - 메서드와 생성자의 매개변수에 `final`을 명시하고 재할당하지 않습니다. 변환한 값은 새로운 `final` 지역 변수에 저장합니다.
-- 람다 매개변수를 선언할 때는 타입 또는 `var`와 함께 `final`을 명시합니다. 예: `(final var item) -> item.name()`.
+- 람다 매개변수를 선언할 때는 타입과 함께 `final`을 명시합니다. 예: `(final Product item) -> item.name()`.
 - 생성 이후 값이나 참조가 바뀌지 않는 필드에는 `final`을 명시합니다. 생성자로 주입하는 의존성도 포함합니다. 도메인 상태 전이나 프레임워크 요구사항으로 재할당해야 하는 필드는 non-final로 유지합니다.
 - 반복문의 카운터나 누적 변수처럼 재할당이 필요한 지역 변수에는 `final`을 생략합니다. 변수에 final을 붙이기 위해서만 가변 래퍼를 도입하지 않습니다.
 - record 컴포넌트처럼 Java 문법상 허용되지 않는 위치에는 `final`을 붙이지 않습니다. 참조에 final을 붙여도 참조 대상 객체나 컬렉션까지 불변이 되는 것은 아닙니다.
 
 ```java
 String normalizeName(final String name) {
-    final var normalizedName = name.strip();
+    final String normalizedName = name.strip();
     return normalizedName;
 }
 ```

@@ -30,9 +30,10 @@ import com.book.core.payment.domain.PgOperation;
 import com.book.core.point.application.usecase.GetPointBalanceUseCase;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -65,11 +66,11 @@ public class PaymentService {
             return existing.get();
         }
         final Order order = getPaymentOrderUseCase.execute(command.userId(), command.orderKey());
-        final Set<Long> couponIds = getCouponTargetsUseCase.execute(order.items().stream().map(OrderItem::productId).toList());
+        final Map<Long, BigDecimal> couponBaseAmounts = couponBaseAmounts(order);
         final List<PaymentCoupon> ownedCoupons =
-            findOwnedCouponsForCheckoutUseCase.execute(command.userId(), couponIds, LocalDateTime.now()).stream()
+            findOwnedCouponsForCheckoutUseCase.execute(command.userId(), couponBaseAmounts.keySet(), LocalDateTime.now()).stream()
                 .map((final OwnedCouponResult item) -> new PaymentCoupon(item.id(), item.coupon().type(), item.coupon().discount(),
-                    item.coupon().minOrderAmount()))
+                    item.coupon().minOrderAmount(), couponBaseAmounts.get(item.coupon().id())))
                 .toList();
         final BigDecimal pointBalance = getPointBalanceUseCase.execute(command.userId());
         final PaymentDiscount paymentDiscount =
@@ -141,5 +142,15 @@ public class PaymentService {
             log.error("[PAYMENT] 결제 결과 기록에 실패했습니다. 운영 확인이 필요합니다.");
             original.addSuppressed(recordingFailure);
         }
+    }
+
+    private Map<Long, BigDecimal> couponBaseAmounts(final Order order) {
+        final Map<Long, BigDecimal> baseAmounts = new HashMap<>();
+        for (final OrderItem item : order.items()) {
+            for (final Long couponId : getCouponTargetsUseCase.execute(List.of(item.productId()))) {
+                baseAmounts.merge(couponId, item.totalPrice(), BigDecimal::add);
+            }
+        }
+        return baseAmounts;
     }
 }

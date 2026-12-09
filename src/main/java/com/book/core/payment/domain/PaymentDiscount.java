@@ -4,6 +4,7 @@ import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.coupon.domain.enums.CouponType;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -53,7 +54,7 @@ public class PaymentDiscount {
         return switch (couponType) {
             case NONE -> BigDecimal.ZERO;
             case FIXED_AMOUNT -> couponDiscount;
-            case PERCENT_RATE -> orderPrice.multiply(couponDiscount);
+            case PERCENT_RATE -> orderPrice.multiply(couponDiscount).setScale(0, RoundingMode.DOWN);
         };
     }
 
@@ -66,6 +67,9 @@ public class PaymentDiscount {
         final BigDecimal amount = orderPrice.subtract(couponDiscountAmount.add(usePointAmount));
         if (amount.compareTo(BigDecimal.ZERO) < 0) {
             throw new CoreException(ErrorCode.PAYMENT_INVALID_AMOUNT);
+        }
+        if (amount.stripTrailingZeros().scale() > 0) {
+            throw new CoreException(ErrorCode.INVALID_REQUEST);
         }
         return amount;
     }

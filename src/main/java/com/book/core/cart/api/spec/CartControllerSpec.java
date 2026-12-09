@@ -1,5 +1,6 @@
 package com.book.core.cart.api.spec;
 
+import com.book.common.api.IdempotencyKey;
 import com.book.common.api.RequiresSecurity;
 import com.book.core.cart.api.request.AddCartItemRequest;
 import com.book.core.cart.api.request.DeleteCartItemsRequest;
@@ -15,7 +16,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -43,7 +43,7 @@ public interface CartControllerSpec {
         @Valid final AddCartItemRequest request,
         @Parameter(description = "중복 담기 방지 키(선택). 영문·숫자·밑줄·하이픈 1~100자")
         @RequestHeader(name = "Idempotency-Key", required = false)
-        @Pattern(regexp = "[A-Za-z0-9_-]{1,100}") final String requestKey
+        @IdempotencyKey final String requestKey
     );
 
     @Operation(summary = "장바구니 상품 수량 변경", description = "인증된 회원의 활성 장바구니 상품 수량을 변경합니다. 재고가 부족하면 변경하지 않습니다.")

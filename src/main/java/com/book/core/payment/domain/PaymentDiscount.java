@@ -17,6 +17,7 @@ public class PaymentDiscount {
     private final CouponType couponType;
     private final BigDecimal couponDiscount;
     private final BigDecimal couponMinOrderAmount;
+    private final BigDecimal couponBaseAmount;
     private final BigDecimal usePoint;
 
     public PaymentDiscount(
@@ -33,10 +34,12 @@ public class PaymentDiscount {
             couponType = ownedCoupon.type();
             couponDiscount = ownedCoupon.discount();
             couponMinOrderAmount = ownedCoupon.minOrderAmount();
+            couponBaseAmount = ownedCoupon.baseAmount();
         } else {
             couponType = CouponType.NONE;
             couponDiscount = BigDecimal.ZERO;
             couponMinOrderAmount = BigDecimal.ZERO;
+            couponBaseAmount = BigDecimal.ZERO;
         }
         if (usePointAmount.compareTo(BigDecimal.ZERO) > 0) {
             if (usePointAmount.compareTo(pointBalance) > 0) {
@@ -48,16 +51,16 @@ public class PaymentDiscount {
         }
     }
 
-    /** 주문 금액에 적용되는 실제 쿠폰 할인액을 반환한다. */
-    public BigDecimal couponDiscountAmount(final BigDecimal orderPrice) {
-        return couponType.discountAmount(couponDiscount, orderPrice);
+    /** 쿠폰 대상 상품 금액에 적용되는 실제 쿠폰 할인액을 반환한다. 할인액은 대상 상품 금액을 넘지 않는다. */
+    public BigDecimal couponDiscountAmount() {
+        return couponType.discountAmount(couponDiscount, couponBaseAmount).min(couponBaseAmount);
     }
 
     public BigDecimal paidAmount(final BigDecimal orderPrice) {
-        if (orderPrice.compareTo(couponMinOrderAmount) < 0) {
+        if (couponBaseAmount.compareTo(couponMinOrderAmount) < 0) {
             throw new CoreException(ErrorCode.OWNED_COUPON_MIN_AMOUNT_NOT_REACHED);
         }
-        final BigDecimal couponDiscountAmount = couponDiscountAmount(orderPrice);
+        final BigDecimal couponDiscountAmount = couponDiscountAmount();
         // NOTE: 미입력 usePoint=-1의 원값 계산은 참고 동작을 유지하기로 확정했다.
         final BigDecimal amount = orderPrice.subtract(couponDiscountAmount.add(usePointAmount));
         if (amount.compareTo(BigDecimal.ZERO) < 0) {

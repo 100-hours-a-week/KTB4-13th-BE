@@ -67,7 +67,7 @@ public class PaymentDiscount {
             throw new CoreException(ErrorCode.PAYMENT_INVALID_AMOUNT);
         }
         if (amount.stripTrailingZeros().scale() > 0) {
-            throw new CoreException(ErrorCode.INVALID_REQUEST);
+            throw new CoreException(ErrorCode.PAYMENT_AMOUNT_NOT_WHOLE_WON);
         }
         return amount;
     }

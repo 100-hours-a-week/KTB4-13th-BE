@@ -21,7 +21,7 @@ class PaymentDiscountTest {
     @Test
     void 상품가격으로_최종금액이_소수이면_거절한다() {
         assertThatThrownBy(() -> PaymentDiscount.EMPTY.paidAmount(new BigDecimal("10.50"))).isInstanceOfSatisfying(CoreException.class,
-            (final CoreException e) -> assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
+            (final CoreException e) -> assertThat(e.errorCode()).isEqualTo(ErrorCode.PAYMENT_AMOUNT_NOT_WHOLE_WON));
     }
 
     @Test

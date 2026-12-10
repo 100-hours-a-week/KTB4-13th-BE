@@ -315,10 +315,10 @@ class UserPreferenceServiceTest {
             try {
                 assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
                 batchThread.get().interrupt();
+                assertThatThrownBy(() -> result.get(5, TimeUnit.SECONDS)).hasCauseInstanceOf(IllegalStateException.class);
             } finally {
                 release.countDown();
             }
-            assertThatThrownBy(() -> result.get(5, TimeUnit.SECONDS)).hasCauseInstanceOf(IllegalStateException.class);
         }
         verifyNoInteractions(getProfileRefreshTargetsUseCase, personalizationProfileUseCase);
         assertThat(restored).isTrue();

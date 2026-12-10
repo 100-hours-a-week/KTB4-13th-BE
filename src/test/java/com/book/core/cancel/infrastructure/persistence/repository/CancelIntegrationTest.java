@@ -164,7 +164,7 @@ class CancelIntegrationTest {
         order.addItem(productId, "책", "", "저자", BigDecimal.valueOf(20000), BigDecimal.valueOf(20000), 5);
         orders.save(order);
         final PaymentCoupon coupon = new PaymentCoupon(ownedCouponId, CouponType.PERCENT_RATE, new BigDecimal("0.10"),
-            BigDecimal.valueOf(75000));
+            BigDecimal.valueOf(75000), order.totalPrice());
         final String requestHash = UUID.randomUUID().toString();
         createPayment.execute(order, userId, new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, ownedCouponId, BigDecimal.ZERO),
             requestHash, requestHash);

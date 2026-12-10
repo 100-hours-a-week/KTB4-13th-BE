@@ -197,7 +197,7 @@ class RedisRefreshSessionRepositoryAdapterTest {
         unavailable.afterPropertiesSet();
         unavailable.start();
         try {
-            final var adapter =
+            final RedisRefreshSessionRepositoryAdapter adapter =
                 new RedisRefreshSessionRepositoryAdapter(new StringRedisTemplate(unavailable), new SimpleMeterRegistry(), newBreaker());
             assertThatThrownBy(() -> adapter.revoke(1003L)).isInstanceOfSatisfying(BusinessException.class,
                 (final var exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.AUTH_SESSION_UNAVAILABLE));
@@ -213,7 +213,7 @@ class RedisRefreshSessionRepositoryAdapterTest {
             throw new RedisConnectionFailureException("simulated lost response");
         }).when(uncertainRedis).delete(key);
         final var meters = new SimpleMeterRegistry();
-        final var adapter = new RedisRefreshSessionRepositoryAdapter(uncertainRedis, meters, newBreaker());
+        final RedisRefreshSessionRepositoryAdapter adapter = new RedisRefreshSessionRepositoryAdapter(uncertainRedis, meters, newBreaker());
         assertThatThrownBy(() -> adapter.revoke(1003L)).isInstanceOfSatisfying(BusinessException.class,
             (final var exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.AUTH_SESSION_UNAVAILABLE));
         assertThat(redis.hasKey(key)).isFalse();

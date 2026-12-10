@@ -21,6 +21,11 @@ class CouponTest {
     }
 
     @Test
+    void 정률_쿠폰_할인액의_1원_미만은_버린다() {
+        assertThat(coupon(CouponType.PERCENT_RATE, "0.10").discountAmount(new BigDecimal("12345"))).isEqualByComparingTo("1234");
+    }
+
+    @Test
     void 할인_없는_쿠폰은_할인하지_않는다() {
         assertThat(coupon(CouponType.NONE, "3000").discountAmount(new BigDecimal("18000"))).isEqualByComparingTo("0");
     }

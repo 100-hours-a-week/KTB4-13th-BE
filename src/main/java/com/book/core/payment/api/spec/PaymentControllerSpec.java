@@ -20,7 +20,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 @Tag(name = "Payment", description = "일반 결제")
 public interface PaymentControllerSpec {
     @Operation(summary = "일반 주문 결제 생성",
-        description = "Idempotency-Key는 재전송 시 재사용하고 새 결제 시도에는 새 키를 사용합니다. 반환된 pgOrderId를 토스 orderId로 사용합니다.")
+        description = "Idempotency-Key는 재전송 시 재사용하고 새 결제 시도에는 새 키를 사용합니다. 반환된 pgOrderId를 토스 orderId로 사용합니다. "
+            + "할인 후 최종 결제 금액은 원 단위 정수여야 하며, 정률 쿠폰 할인액은 원 단위로 내림합니다. 최종 금액이 소수이면 400(E2003)을 반환합니다.")
     ResponseEntity<ApiResponse<CreatePaymentResponse>> create(
         @Parameter(hidden = true) final Long userId,
         @Valid final CreatePaymentRequest request,

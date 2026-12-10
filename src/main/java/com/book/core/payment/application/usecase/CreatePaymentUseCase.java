@@ -55,6 +55,7 @@ public class CreatePaymentUseCase {
         if (existing.isPresent()) {
             return existing.get();
         }
+        locked.markCouponTargets(discount.couponTargetProductIds());
         final Optional<Payment> previous = payments.findByOrderId(locked.id());
         final Payment payment;
         if (previous.isPresent()) {

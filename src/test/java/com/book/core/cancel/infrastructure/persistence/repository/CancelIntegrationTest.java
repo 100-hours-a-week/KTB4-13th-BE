@@ -33,6 +33,7 @@ import com.book.core.point.application.port.PointBalanceRepositoryPort;
 import com.book.core.point.domain.PointBalance;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -164,7 +165,7 @@ class CancelIntegrationTest {
         order.addItem(productId, "책", "", "저자", BigDecimal.valueOf(20000), BigDecimal.valueOf(20000), 5);
         orders.save(order);
         final PaymentCoupon coupon = new PaymentCoupon(ownedCouponId, CouponType.PERCENT_RATE, new BigDecimal("0.10"),
-            BigDecimal.valueOf(75000), order.totalPrice());
+            BigDecimal.valueOf(75000), order.totalPrice(), Set.of(productId));
         final String requestHash = UUID.randomUUID().toString();
         createPayment.execute(order, userId, new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, ownedCouponId, BigDecimal.ZERO),
             requestHash, requestHash);

@@ -16,6 +16,7 @@ import com.book.core.coupon.application.usecase.UseOwnedCouponUseCase;
 import com.book.core.onboarding.application.usecase.RequestProfileSyncUseCase;
 import com.book.core.order.application.usecase.GetPaymentOrderUseCase;
 import com.book.core.order.domain.Order;
+import com.book.core.coupon.domain.enums.CouponType;
 import com.book.core.order.domain.OrderItem;
 import com.book.core.order.domain.OrderItemStatus;
 import com.book.core.order.domain.OrderStatus;
@@ -30,6 +31,7 @@ import com.book.core.point.application.usecase.ConfirmPaymentPointsUseCase;
 import java.time.LocalDateTime;
 import com.book.core.payment.application.port.PaymentRepositoryPort;
 import com.book.core.payment.domain.Payment;
+import com.book.core.payment.domain.PaymentCoupon;
 import com.book.core.payment.domain.PaymentDiscount;
 import com.book.core.payment.domain.PaymentHistory;
 import com.book.core.payment.domain.enums.PaymentMethod;
@@ -41,7 +43,9 @@ import com.book.core.point.application.usecase.EarnPointUseCase;
 import com.book.core.point.domain.PointAmount;
 import com.book.core.point.domain.enums.PointType;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.invocation.InvocationOnMock;
@@ -87,6 +91,31 @@ class PaymentUseCasesTest {
         assertThat(captured.getValue().payerUserId()).isEqualTo(99L);
         assertThat(captured.getValue().paidAmount()).isEqualByComparingTo("10000");
         assertThat(captured.getValue().state()).isEqualTo(PaymentState.READY);
+    }
+
+    @Test
+    void 생성은_사용한_쿠폰의_대상_상품을_주문상품에_기록한다() {
+        final Order order = order();
+        order.addItem(20L, "비대상 책", "", "저자", BigDecimal.valueOf(90000), BigDecimal.valueOf(90000), 1);
+        when(payments.findByOrderId(2L)).thenReturn(Optional.empty());
+        when(payments.save(any())).thenAnswer((final InvocationOnMock invocation) -> {
+            final Payment payment = invocation.getArgument(0);
+            ReflectionTestUtils.setField(payment, "id", 3L);
+            return payment;
+        });
+        when(lockOrder.execute("order")).thenReturn(order);
+        when(attempts.save(any())).thenAnswer((final InvocationOnMock invocation) -> {
+            final PaymentAttempt attempt = invocation.getArgument(0);
+            ReflectionTestUtils.setField(attempt, "id", 4L);
+            return attempt;
+        });
+        final PaymentCoupon coupon = new PaymentCoupon(7L, CouponType.FIXED_AMOUNT, BigDecimal.valueOf(1000), BigDecimal.ZERO,
+            BigDecimal.valueOf(10000), Set.of(10L));
+
+        new CreatePaymentUseCase(payments, attempts, lockOrder, reserve, operations).execute(order, 1L,
+            new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, 7L, BigDecimal.ZERO), "request-hash", "hash");
+
+        assertThat(order.items()).extracting(OrderItem::couponTarget).containsExactly(true, false);
     }
 
     @Test

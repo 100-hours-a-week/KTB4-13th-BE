@@ -26,6 +26,8 @@ import com.book.core.payment.application.result.PaymentCreationResult;
 import com.book.support.config.WebCorsConfiguration;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springdoc.core.configuration.SpringDocConfiguration;
 import org.springdoc.core.properties.SpringDocConfigProperties;
 import org.springdoc.webmvc.core.configuration.MultipleOpenApiSupportConfiguration;
@@ -133,6 +135,24 @@ class PaymentControllerTest {
     }
 
     @Test
+    void 요청키가_없으면_HTTP에서_거부한다() throws Exception {
+        authenticate();
+        mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer test-token").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"orderKey\":\"order\"}")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("E400"));
+        verifyNoInteractions(paymentService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "bad key", "key/one", "한글"})
+    void 요청키_형식이_잘못되면_HTTP에서_거부한다(final String requestKey) throws Exception {
+        authenticate();
+        mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer test-token").header("Idempotency-Key", requestKey)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"orderKey\":\"order\"}")).andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E400"));
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
     void 필수_키_누락과_공백_주문키는_HTTP에서_거부한다() throws Exception {
         authenticate();
         mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer test-token").header("Idempotency-Key", "request-key")
@@ -166,7 +186,8 @@ class PaymentControllerTest {
     void OpenAPI에_일반_결제_성공_실패_계약을_노출한다() throws Exception {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andExpect(jsonPath("$.paths['/api/v1/payments'].post").exists())
             .andExpect(jsonPath("$.paths['/api/v1/payments'].post.parameters[0].name").value("Idempotency-Key"))
-
+            .andExpect(jsonPath("$.paths['/api/v1/payments'].post.parameters[0].required").value(true))
+            .andExpect(jsonPath("$.paths['/api/v1/payments'].post.parameters[0].schema.pattern").value("[A-Za-z0-9_-]{1,100}"))
             .andExpect(jsonPath("$.paths['/api/v1/payments/callback/success'].post").exists())
             .andExpect(jsonPath("$.paths['/api/v1/payments/callback/fail'].post").exists())
             .andExpect(jsonPath("$.paths['/api/v1/payments/callback/fail'].post.responses['409']").exists())

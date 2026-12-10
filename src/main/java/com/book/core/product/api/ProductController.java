@@ -1,8 +1,10 @@
 package com.book.core.product.api;
 
+import com.book.common.config.security.UserId;
 import com.book.common.response.ApiResponse;
 import com.book.core.product.api.converter.ProductCommandConverter;
 import com.book.core.product.api.converter.ProductResultConverter;
+import com.book.core.product.api.response.ProductCouponPriceResponse;
 import com.book.core.product.api.response.ProductDetailResponse;
 import com.book.core.product.api.response.ProductDetailWithoutStockResponse;
 import com.book.core.product.api.response.ProductListResponse;
@@ -56,6 +58,18 @@ class ProductController implements ProductControllerSpec {
         final var command = commandConverter.toGetProductDetailCommand(productId);
         final var response = new ProductStockResponse(productId, productService.getProductDisplayStock(command));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(response));
+    }
+
+    @Override
+    @GetMapping("/api/v1/products/{productId}/coupon-price")
+    public ResponseEntity<ApiResponse<ProductCouponPriceResponse>> getCouponPrice(
+        @UserId(required = false) final Long userId,
+        @Positive @PathVariable("productId") final Long productId
+    ) {
+        final var command = commandConverter.toGetProductCouponPriceCommand(productId, userId);
+        final var result = productService.getCouponPrice(command);
+        final var response = resultConverter.toCouponPriceResponse(result);
+        return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
     @Override

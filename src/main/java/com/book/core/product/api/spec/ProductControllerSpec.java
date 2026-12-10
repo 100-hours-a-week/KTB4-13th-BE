@@ -1,5 +1,6 @@
 package com.book.core.product.api.spec;
 
+import com.book.core.product.api.response.ProductCouponPriceResponse;
 import com.book.core.product.api.response.ProductDetailResponse;
 import com.book.core.product.api.response.ProductDetailWithoutStockResponse;
 import com.book.core.product.api.response.ProductListResponse;
@@ -41,6 +42,20 @@ public interface ProductControllerSpec {
     @ApiResponses({@ApiResponse(responseCode = "200", description = "가용 재고 조회 성공"),
         @ApiResponse(responseCode = "404", description = "상품을 찾을 수 없음")})
     ResponseEntity<com.book.common.response.ApiResponse<ProductStockResponse>> getProductDisplayStock(
+        @Parameter(in = ParameterIn.PATH, required = true, example = "1") @Positive @PathVariable("productId") final Long productId
+    );
+
+    @Operation(summary = "상품 쿠폰 적용가 조회",
+        description = "상품 1개를 지금 주문할 때 쿠폰 1장으로 얻을 수 있는 가장 낮은 예상 결제 금액을 조회합니다. 로그인 없이 호출할 수 있습니다. "
+            + "로그인 사용자는 보유 쿠폰과 받을 수 있는 쿠폰을, 비로그인 사용자는 받을 수 있는 쿠폰만 계산합니다. "
+            + "판매가가 최소 주문 금액보다 낮거나 할인액이 판매가보다 큰 쿠폰은 제외합니다. "
+            + "할인액이 같으면 보유 쿠폰, 사용 기간이 먼저 끝나는 쿠폰, 쿠폰 ID가 작은 쿠폰 순으로 고릅니다. "
+            + "참고용 표시값이며 실제 결제 금액은 결제 시점에 다시 계산합니다.")
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "쿠폰 적용가 조회 성공"),
+        @ApiResponse(responseCode = "400", description = "요청이 올바르지 않음"), @ApiResponse(responseCode = "404", description = "상품을 찾을 수 없음"),
+        @ApiResponse(responseCode = "500", description = "알 수 없는 오류")})
+    ResponseEntity<com.book.common.response.ApiResponse<ProductCouponPriceResponse>> getCouponPrice(
+        @Parameter(hidden = true) final Long userId,
         @Parameter(in = ParameterIn.PATH, required = true, example = "1") @Positive @PathVariable("productId") final Long productId
     );
 

@@ -37,7 +37,10 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/readiness", "/actuator/health/liveness").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                 .requestMatchers(HttpMethod.GET, "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs", "/v3/api-docs/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/categories", "/api/v1/products/*", "/api/v1/search").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/categories", "/api/v1/products/*",
+                    "/api/v1/products/*/coupon-price",
+                    "/api/v1/search")
+                .permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/products/*/stock", "/api/v2/products/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/coupons", "/api/v1/reviews", "/api/v1/reviews/count").permitAll()
                 .requestMatchers(HttpMethod.POST, "/admin-api/v1/coupons").permitAll()

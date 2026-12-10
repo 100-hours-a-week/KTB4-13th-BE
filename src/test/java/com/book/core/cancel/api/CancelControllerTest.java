@@ -121,17 +121,29 @@ class CancelControllerTest {
         verifyNoInteractions(cancelService);
     }
 
-    @Test
-    void 전체취소_요청키가_없으면_400을_반환한다() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/cancel", "/api/v1/partial-cancel"})
+    void 취소_요청키가_없으면_400을_반환한다(final String path) throws Exception {
         authenticate();
-        mvc.perform(post("/api/v1/cancel").header("Authorization", "Bearer test-token").contentType(MediaType.APPLICATION_JSON)
-            .content("{\"orderKey\":\"order\"}")).andExpect(status().isBadRequest());
+        mvc.perform(post(path).header("Authorization", "Bearer test-token").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"orderKey\":\"order\",\"orderItemId\":10,\"quantity\":1}")).andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E400"));
         verifyNoInteractions(cancelService);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"bad key", "key/one", "한글"})
-    void 부분취소_요청키가_잘못되면_Command_검증으로_400을_반환한다(final String requestKey) throws Exception {
+    @ValueSource(strings = {"", "bad key", "key/one", "한글"})
+    void 전체취소_요청키가_잘못되면_400을_반환한다(final String requestKey) throws Exception {
+        authenticate();
+        mvc.perform(post("/api/v1/cancel").header("Idempotency-Key", requestKey).header("Authorization", "Bearer test-token")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"orderKey\":\"order\"}")).andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E400"));
+        verifyNoInteractions(cancelService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "bad key", "key/one", "한글"})
+    void 부분취소_요청키가_잘못되면_400을_반환한다(final String requestKey) throws Exception {
         authenticate();
         mvc.perform(post("/api/v1/partial-cancel").header("Idempotency-Key", requestKey).header("Authorization", "Bearer test-token")
             .contentType(MediaType.APPLICATION_JSON).content("{\"orderKey\":\"order\",\"orderItemId\":10,\"quantity\":1}"))
@@ -146,7 +158,10 @@ class CancelControllerTest {
             .andExpect(jsonPath("$.paths['/api/v1/cancel'].post.responses['401'].description").value("인증 정보가 유효하지 않습니다."))
             .andExpect(jsonPath("$.paths['/api/v1/cancel'].post.responses['403'].description").value("접근 권한이 없습니다."))
             .andExpect(jsonPath("$.paths['/api/v1/cancel'].post.parameters[0].name").value("Idempotency-Key"))
-            .andExpect(jsonPath("$.paths['/api/v1/partial-cancel'].post").exists());
+            .andExpect(jsonPath("$.paths['/api/v1/cancel'].post.parameters[0].required").value(true))
+            .andExpect(jsonPath("$.paths['/api/v1/cancel'].post.parameters[0].schema.pattern").value("[A-Za-z0-9_-]{1,100}"))
+            .andExpect(jsonPath("$.paths['/api/v1/partial-cancel'].post.parameters[0].required").value(true))
+            .andExpect(jsonPath("$.paths['/api/v1/partial-cancel'].post.parameters[0].schema.pattern").value("[A-Za-z0-9_-]{1,100}"));
     }
 
     private void authenticate() {

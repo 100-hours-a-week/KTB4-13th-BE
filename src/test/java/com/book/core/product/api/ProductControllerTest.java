@@ -13,13 +13,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.book.common.api.config.SwaggerConfig;
+import com.book.common.config.security.UserIdMvcConfig;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.product.api.converter.ProductCommandConverter;
 import com.book.core.product.api.converter.ProductResultConverter;
+import com.book.core.product.application.command.GetProductCouponPriceCommand;
 import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.application.result.ProductDetailWithoutStock;
+import com.book.core.product.application.result.ProductCouponPriceResult;
 import com.book.core.product.application.command.GetProductsCommand;
 import com.book.core.product.application.command.ProductListSort;
 import com.book.core.product.application.result.GetProductItemResult;
@@ -29,13 +32,18 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.time.Instant;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -45,7 +53,7 @@ import org.springdoc.webmvc.core.configuration.MultipleOpenApiSupportConfigurati
 import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration;
 
 @WebMvcTest(ProductController.class)
-@Import({ProductCommandConverter.class, ProductResultConverter.class, SwaggerConfig.class})
+@Import({ProductCommandConverter.class, ProductResultConverter.class, SwaggerConfig.class, UserIdMvcConfig.class})
 @ImportAutoConfiguration({SpringDocConfiguration.class, SpringDocConfigProperties.class, SpringDocWebMvcConfiguration.class,
     MultipleOpenApiSupportConfiguration.class})
 @ActiveProfiles("test")
@@ -55,6 +63,11 @@ class ProductControllerTest {
 
     @MockitoBean
     ProductService productService;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     void 분리한_상세와_재고를_공개_API로_조회한다() throws Exception {
@@ -260,6 +273,11 @@ class ProductControllerTest {
             .andExpect(jsonPath("$.components.schemas.ProductDetailResponse.properties.couponIds.type").value("array"))
             .andExpect(jsonPath("$.components.schemas.ProductDetailResponse.properties.couponIds.items.type").value("integer"))
             .andExpect(jsonPath("$.components.schemas.ProductDetailResponse.properties.coupons").doesNotExist())
+            .andExpect(jsonPath("$.paths['/api/v1/products/{productId}/coupon-price'].get.summary").value("상품 쿠폰 적용가 조회"))
+            .andExpect(jsonPath("$.paths['/api/v1/products/{productId}/coupon-price'].get.parameters.length()").value(1))
+            .andExpect(jsonPath("$.paths['/api/v1/products/{productId}/coupon-price'].get.parameters[0].name").value("productId"))
+            .andExpect(jsonPath("$.components.schemas.ProductCouponPriceResponse.properties.couponAppliedPrice").exists())
+            .andExpect(jsonPath("$.components.schemas.ProductCouponPriceResponse.properties.owned").exists())
             .andExpect(jsonPath("$.paths['/api/v1/items'].get.summary").value("상품 목록 조회"))
             .andExpect(jsonPath("$.paths['/api/v1/items'].get.parameters[0].name").value("categoryId"))
             .andExpect(jsonPath("$.paths['/api/v1/items'].get.parameters[1].name").value("sort"))
@@ -277,5 +295,48 @@ class ProductControllerTest {
 
         mvc.perform(get("/api/v1/items")).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("E500"))
             .andExpect(jsonPath("$.message").value("알 수 없는 오류가 발생했습니다."));
+    }
+
+    @Test
+    void 로그인_사용자의_쿠폰_적용가를_명세_필드로_응답한다() throws Exception {
+        authenticateAs(42L);
+        when(productService.getCouponPrice(new GetProductCouponPriceCommand(20L, 42L))).thenReturn(new ProductCouponPriceResult(
+            new BigDecimal("18000.00"), new BigDecimal("16200.00"), new BigDecimal("1800.00"), 10L, "상품 쿠폰", true));
+
+        mvc.perform(get("/api/v1/products/{productId}/coupon-price", 20)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true)).andExpect(jsonPath("$.data.discountedPrice").value(18000.00))
+            .andExpect(jsonPath("$.data.couponAppliedPrice").value(16200.00))
+            .andExpect(jsonPath("$.data.couponDiscountAmount").value(1800.00)).andExpect(jsonPath("$.data.couponId").value(10))
+            .andExpect(jsonPath("$.data.couponName").value("상품 쿠폰")).andExpect(jsonPath("$.data.owned").value(true));
+    }
+
+    @Test
+    void 비로그인_사용자도_쿠폰_적용가를_조회하고_쿠폰이_없으면_쿠폰_필드는_null이다() throws Exception {
+        when(productService.getCouponPrice(new GetProductCouponPriceCommand(20L, null)))
+            .thenReturn(ProductCouponPriceResult.withoutCoupon(new BigDecimal("18000.00")));
+
+        mvc.perform(get("/api/v1/products/{productId}/coupon-price", 20)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.couponAppliedPrice").value(18000.00)).andExpect(jsonPath("$.data.couponDiscountAmount").value(0))
+            .andExpect(jsonPath("$.data.couponId").value(nullValue())).andExpect(jsonPath("$.data.couponName").value(nullValue()))
+            .andExpect(jsonPath("$.data.owned").value(nullValue()));
+    }
+
+    @Test
+    void 없는_상품의_쿠폰_적용가는_E404이다() throws Exception {
+        when(productService.getCouponPrice(any())).thenThrow(new CoreException(ErrorCode.PRODUCT_NOT_FOUND));
+
+        mvc.perform(get("/api/v1/products/20/coupon-price")).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("E404"));
+    }
+
+    @Test
+    void 쿠폰_적용가의_상품_ID가_양수가_아니면_E400이다() throws Exception {
+        mvc.perform(get("/api/v1/products/0/coupon-price")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("E400"));
+        verifyNoInteractions(productService);
+    }
+
+    private void authenticateAs(final Long userId) {
+        final Jwt jwt = Jwt.withTokenValue("test-token").header("alg", "none").claim("sub", userId.toString()).issuedAt(Instant.now())
+            .expiresAt(Instant.now().plusSeconds(3600)).build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
     }
 }

@@ -19,13 +19,8 @@ public record GetProductDetailResult(Long productId, String itemName, String thu
         return new GetProductDetailResult(detail.productId(), detail.itemName(), detail.thumbnailUrl(), detail.author(),
             detail.publisher(),
             detail.publishedAt(), detail.category(), detail.description(), detail.salePrice(), detail.discountedPrice(),
-            // shortcut: 리뷰 집계는 아직 연결하지 않았으며, 상품 상세에 집계를 연결할 때 교체한다.
+            // NOTE: 리뷰 집계는 아직 연결하지 않았으며, 상품 상세에 집계를 연결할 때 교체한다.
             0L, BigDecimal.ZERO, stockQuantity, List.of());
-    }
-
-    public ProductDetail detail() {
-        return new ProductDetail(productId, itemName, thumbnailUrl, author, publisher, publishedAt, category, description, salePrice,
-            discountedPrice);
     }
 
     public GetProductDetailResult withCouponIds(final List<Long> couponIds) {

@@ -1,8 +1,8 @@
 package com.book.core.product.infrastructure.cache;
 
 import com.book.common.cache.RedisCache;
-import com.book.core.product.application.port.ProductDetailCache;
-import com.book.core.product.application.result.ProductDetail;
+import com.book.core.product.application.port.ProductCouponIdsCache;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -12,27 +12,27 @@ import tools.jackson.core.JacksonException;
 
 @Component
 @RequiredArgsConstructor
-class RedisProductDetailCache implements ProductDetailCache {
-    private static final String KEY_PREFIX = "product:";
-    private static final long TTL_MILLIS = 60_000L;
+class RedisProductCouponIdsCache implements ProductCouponIdsCache {
+    private static final String KEY_PREFIX = "product-coupon-ids:";
+    private static final long TTL_MILLIS = 10_000L;
 
     private final RedisCache redisCache;
 
     @Override
-    public Optional<ProductDetail> find(final Long productId) {
+    public Optional<List<Long>> find(final Long productId) {
         try {
-            return redisCache.get(KEY_PREFIX + productId, ProductDetail.class);
+            return redisCache.get(KEY_PREFIX + productId, Long[].class).map(List::of);
         } catch (final DataAccessResourceFailureException | QueryTimeoutException | JacksonException exception) {
             return Optional.empty();
         }
     }
 
     @Override
-    public void store(final ProductDetail detail) {
+    public void store(final Long productId, final List<Long> couponIds) {
         try {
-            redisCache.set(KEY_PREFIX + detail.productId(), detail, TTL_MILLIS);
+            redisCache.set(KEY_PREFIX + productId, couponIds, TTL_MILLIS);
         } catch (final DataAccessResourceFailureException | QueryTimeoutException exception) {
-            // The detail was already loaded from MySQL, so return it even if Redis is unavailable.
+            // The MySQL result is still available when Redis cannot be written.
         }
     }
 }

@@ -27,7 +27,8 @@ public class SecurityConfiguration {
         final JwtAuthenticationEntryPoint authenticationEntryPoint,
         final CorsConfigurationSource corsConfigurationSource,
         final CheckUserRestrictionUseCase checkUserRestrictionUseCase,
-        @Value("${coupon.admin.user-ids:}") final Set<String> couponAdminUserIds
+        @Value("${coupon.admin.user-ids:}") final Set<String> couponAdminUserIds,
+        @Value("${product.admin.user-ids:}") final Set<String> productAdminUserIds
     ) throws Exception {
         http.cors(cors -> cors.configurationSource(corsConfigurationSource)).csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -37,12 +38,16 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                 .requestMatchers(HttpMethod.GET, "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/categories", "/api/v1/products/*", "/api/v1/search").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/products/*/stock", "/api/v2/products/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/coupons", "/api/v1/reviews", "/api/v1/reviews/count").permitAll()
                 .requestMatchers(HttpMethod.POST, "/admin-api/v1/coupons").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/*/login", "/api/v1/auth/*/signup", "/api/v1/auth/reissue").permitAll()
                 .requestMatchers(HttpMethod.POST, "/admin-api/v1/coupons/issuance-dlt/replay")
                 .access((authentication, context) -> new AuthorizationDecision(
                     authentication.get() instanceof JwtAuthenticationToken token && couponAdminUserIds.contains(token.getName())))
+                .requestMatchers(HttpMethod.DELETE, "/admin-api/v1/products/*", "/admin-api/v1/books/*")
+                .access((authentication, context) -> new AuthorizationDecision(
+                    authentication.get() instanceof JwtAuthenticationToken token && productAdminUserIds.contains(token.getName())))
                 .anyRequest().authenticated())
             .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(authenticationEntryPoint))
             .oauth2ResourceServer(oauth2 -> oauth2

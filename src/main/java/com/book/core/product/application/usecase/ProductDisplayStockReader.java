@@ -1,15 +1,15 @@
 package com.book.core.product.application.usecase;
 
-import com.book.common.annotation.UseCase;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.port.ProductInventoryRepositoryPort;
 import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-@UseCase
+@Component
 @RequiredArgsConstructor
-public class GetProductDetailStockUseCase {
+class ProductDisplayStockReader {
     private final ProductInventoryRepositoryPort productInventory;
 
     @Transactional(readOnly = true)

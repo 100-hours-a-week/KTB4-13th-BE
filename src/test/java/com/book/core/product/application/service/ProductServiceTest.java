@@ -62,7 +62,7 @@ class ProductServiceTest {
         when(couponTargetReader.execute(List.of(20L))).thenReturn(Set.of(10L, 11L));
         final var expiredAt = LocalDateTime.of(2026, 10, 12, 9, 0);
         when(couponReader.execute(Set.of(10L, 11L))).thenReturn(
-            List.of(new CouponResult(10L, "상품 쿠폰", CouponType.PERCENT_RATE, new BigDecimal("0.10"), BigDecimal.TEN, expiredAt)));
+            List.of(new CouponResult(10L, "상품 쿠폰", CouponType.PERCENT_RATE, new BigDecimal("0.10"), BigDecimal.TEN, null, expiredAt)));
         final var actual = productService.getProductDetail(command);
         assertThat(actual).usingRecursiveComparison().ignoringFields("couponIds").isEqualTo(result);
         assertThat(actual.couponIds()).containsExactly(10L);

@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 @Tag(name = "Coupon", description = "쿠폰 API")
 public interface CouponControllerSpec {
-    @Operation(summary = "쿠폰 생성", description = "발급에 필요한 정보로 쿠폰을 생성합니다. 생성된 쿠폰 정보를 반환합니다.")
+    @Operation(summary = "쿠폰 생성", description = "발급에 필요한 정보로 쿠폰을 생성합니다. 생성된 쿠폰 정보를 반환합니다. "
+        + "정률 쿠폰은 maxDiscountAmount로 할인 상한을 둘 수 있고, 생략하면 상한이 없습니다. 정액 쿠폰에 상한을 지정하면 400을 반환합니다.")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "쿠폰 생성 성공"),
         @ApiResponse(responseCode = "400", description = "쿠폰 요청 값이 올바르지 않음")})
     ResponseEntity<com.book.common.response.ApiResponse<CouponResponse>> create(@Valid final CreateCouponRequest request);

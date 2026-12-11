@@ -51,7 +51,7 @@ class CalculatePartialCancelUseCaseTest {
     void 사용한_쿠폰의_최소금액을_조회해서_복원_여부를_판단한다() {
         prepare(10L);
         when(coupons.execute(10L)).thenReturn(new OwnedCouponResult(10L, 1L, OwnedCouponStatus.USED, 1L, 1L, new CouponResult(20L, "쿠폰",
-            CouponType.FIXED_AMOUNT, BigDecimal.valueOf(10000), BigDecimal.valueOf(25000), LocalDateTime.now())));
+            CouponType.FIXED_AMOUNT, BigDecimal.valueOf(10000), BigDecimal.valueOf(25000), null, LocalDateTime.now())));
         when(balances.findByOrderId(2L)).thenReturn(Optional.of(new CancelBalance(2L, BigDecimal.valueOf(20000), BigDecimal.ZERO,
             BigDecimal.valueOf(10000), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)));
         final CancelCalculated result = useCase.execute(new PartialCancelAction("order", 4L, 1L));
@@ -82,7 +82,7 @@ class CalculatePartialCancelUseCaseTest {
         when(balances.findByOrderId(2L)).thenReturn(Optional.of(new CancelBalance(2L, BigDecimal.valueOf(99000), BigDecimal.ZERO,
             BigDecimal.valueOf(1000), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)));
         when(coupons.execute(10L)).thenReturn(new OwnedCouponResult(10L, 1L, OwnedCouponStatus.USED, 1L, 1L, new CouponResult(20L, "쿠폰",
-            CouponType.FIXED_AMOUNT, BigDecimal.valueOf(1000), BigDecimal.valueOf(5000), LocalDateTime.now())));
+            CouponType.FIXED_AMOUNT, BigDecimal.valueOf(1000), BigDecimal.valueOf(5000), null, LocalDateTime.now())));
 
         final CancelCalculated nonTarget = useCase.execute(new PartialCancelAction("order", 5L, 1L));
         final CancelCalculated target = useCase.execute(new PartialCancelAction("order", 4L, 1L));

@@ -121,7 +121,7 @@ class GetBestCouponUseCaseTest {
 
     @Test
     void 재고_신호가_가용이어도_DB에서_품절이면_쿠폰을_제외한다() {
-        final Coupon soldOut = new Coupon(1L, "쿠폰1", CouponType.FIXED_AMOUNT, new BigDecimal("3000"), 1L, BigDecimal.ZERO,
+        final Coupon soldOut = new Coupon(1L, "쿠폰1", CouponType.FIXED_AMOUNT, new BigDecimal("3000"), 1L, BigDecimal.ZERO, null,
             now.plusDays(7), 1, 1, now.minusDays(1));
         coupons(soldOut);
         doReturn(new CouponIssueState(CouponIssuePolicy.from(soldOut), Stock.AVAILABLE)).when(couponCacheRepository).getOrLoad(eq(1L),
@@ -219,6 +219,7 @@ class GetBestCouponUseCaseTest {
         final LocalDateTime startsAt,
         final LocalDateTime expiredAt
     ) {
-        return new Coupon(id, "쿠폰" + id, type, new BigDecimal(discount), 1L, new BigDecimal(minOrderAmount), expiredAt, 100, 0, startsAt);
+        return new Coupon(id, "쿠폰" + id, type, new BigDecimal(discount), 1L, new BigDecimal(minOrderAmount), null, expiredAt, 100, 0,
+            startsAt);
     }
 }

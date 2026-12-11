@@ -39,9 +39,13 @@ public class CalculatePartialCancelUseCase {
         if (payment.hasAppliedCoupon()) {
             minOrderAmount = getOwnedCouponUseCase.execute(payment.ownedCouponId()).coupon().minOrderAmount();
         }
+        // 쿠폰 대상을 기록하기 전에 결제한 주문은 모든 주문상품을 대상으로 보고 남은 주문 금액으로 판단한다.
+        final BigDecimal remainCouponTargetAmount = order.remainingCouponTargetAmount()
+            .orElseGet(() -> order.totalPrice().subtract(cancelBalance.totalCanceledAmount()));
+        final boolean couponTargetItem = !Boolean.FALSE.equals(targetItem.couponTarget());
         final CancelAmount cancelAmount = new CancelAmount(targetItem.unitPrice().multiply(BigDecimal.valueOf(action.quantity())),
-            order.totalPrice(), cancelBalance.totalCanceledAmount(), cancelBalance.cancellablePaidAmount(),
-            cancelBalance.cancellablePointAmount(), cancelBalance.cancellableCouponAmount(), minOrderAmount);
+            remainCouponTargetAmount, couponTargetItem, cancelBalance.cancellablePaidAmount(), cancelBalance.cancellablePointAmount(),
+            cancelBalance.cancellableCouponAmount(), minOrderAmount);
         return new CancelCalculated(cancelAmount.paidAmount(), cancelAmount.couponAmount(), cancelAmount.pointAmount(),
             cancelAmount.isRestoreCoupon());
     }

@@ -8,6 +8,7 @@ import com.book.common.exception.ErrorCode;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class OrderTest {
@@ -119,6 +120,39 @@ class OrderTest {
 
         assertThatThrownBy(order::cancel).isInstanceOf(CoreException.class).extracting(exception -> ((CoreException) exception).errorCode())
             .isEqualTo(ErrorCode.ORDER_CANNOT_BE_CANCELED);
+    }
+
+    @Test
+    void 결제_시점_쿠폰_대상_상품을_기록하고_남은_대상_금액을_계산한다() {
+        final Order order = Order.create(42L, "order_coupon", null);
+        addOrderItem(order, 101L, 3, BigDecimal.valueOf(10000));
+        addOrderItem(order, 102L, 1, BigDecimal.valueOf(90000));
+
+        order.markCouponTargets(Set.of(101L));
+        order.items().getFirst().cancel(1L);
+
+        assertThat(order.items()).extracting(OrderItem::couponTarget).containsExactly(true, false);
+        assertThat(order.remainingCouponTargetAmount()).hasValueSatisfying(
+            (final BigDecimal amount) -> assertThat(amount).isEqualByComparingTo("20000"));
+    }
+
+    @Test
+    void 쿠폰_대상_상품의_주문_금액_합계를_계산한다() {
+        final Order order = Order.create(42L, "order_coupon_base", null);
+        addOrderItem(order, 101L, 2, BigDecimal.valueOf(10000));
+        addOrderItem(order, 102L, 1, BigDecimal.valueOf(90000));
+
+        assertThat(order.couponTargetAmount(Set.of(101L))).isEqualByComparingTo("20000");
+        assertThat(order.couponTargetAmount(Set.of())).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void 쿠폰_대상을_기록하지_않은_이전_주문은_남은_대상_금액이_없다() {
+        final Order order = Order.create(42L, "order_legacy", null);
+        addOrderItem(order, 101L, 1, BigDecimal.valueOf(10000));
+
+        assertThat(order.items().getFirst().couponTarget()).isNull();
+        assertThat(order.remainingCouponTargetAmount()).isEmpty();
     }
 
     private static void addOrderItem(final Order order, final Long productId, final Integer quantity, final BigDecimal unitPrice) {

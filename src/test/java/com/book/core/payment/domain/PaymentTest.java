@@ -7,6 +7,7 @@ import com.book.core.payment.domain.enums.PaymentMethod;
 import com.book.core.payment.domain.enums.PaymentState;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class PaymentTest {
@@ -37,7 +38,7 @@ class PaymentTest {
         final Payment payment = new Payment(1L, 2L, BigDecimal.valueOf(10000), -1L, BigDecimal.ZERO, BigDecimal.ZERO, 1L,
             BigDecimal.valueOf(10000), PaymentState.READY);
         final PaymentCoupon coupon =
-            new PaymentCoupon(10L, CouponType.PERCENT_RATE, new BigDecimal("0.10"), BigDecimal.ZERO, BigDecimal.valueOf(10000));
+            new PaymentCoupon(10L, CouponType.PERCENT_RATE, new BigDecimal("0.10"), BigDecimal.ZERO, BigDecimal.valueOf(10000), Set.of());
 
         payment.prepareRetry(1L, new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, 10L, BigDecimal.ZERO));
 

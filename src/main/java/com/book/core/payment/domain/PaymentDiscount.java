@@ -5,6 +5,7 @@ import com.book.common.exception.ErrorCode;
 import com.book.core.coupon.domain.enums.CouponType;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 
@@ -18,6 +19,7 @@ public class PaymentDiscount {
     private final BigDecimal couponDiscount;
     private final BigDecimal couponMinOrderAmount;
     private final BigDecimal couponBaseAmount;
+    private final Set<Long> couponTargetProductIds;
     private final BigDecimal usePoint;
 
     public PaymentDiscount(
@@ -35,11 +37,13 @@ public class PaymentDiscount {
             couponDiscount = ownedCoupon.discount();
             couponMinOrderAmount = ownedCoupon.minOrderAmount();
             couponBaseAmount = ownedCoupon.baseAmount();
+            couponTargetProductIds = Set.copyOf(ownedCoupon.targetProductIds());
         } else {
             couponType = CouponType.NONE;
             couponDiscount = BigDecimal.ZERO;
             couponMinOrderAmount = BigDecimal.ZERO;
             couponBaseAmount = BigDecimal.ZERO;
+            couponTargetProductIds = Set.of();
         }
         if (usePointAmount.compareTo(BigDecimal.ZERO) > 0) {
             if (usePointAmount.compareTo(pointBalance) > 0) {

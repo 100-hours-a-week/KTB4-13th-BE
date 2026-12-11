@@ -165,7 +165,7 @@ class CancelIntegrationTest {
         order.addItem(productId, "책", "", "저자", BigDecimal.valueOf(20000), BigDecimal.valueOf(20000), 5);
         orders.save(order);
         final PaymentCoupon coupon = new PaymentCoupon(ownedCouponId, CouponType.PERCENT_RATE, new BigDecimal("0.10"),
-            BigDecimal.valueOf(75000), order.totalPrice(), Set.of(productId));
+            BigDecimal.valueOf(75000), null, order.totalPrice(), Set.of(productId));
         final String requestHash = UUID.randomUUID().toString();
         createPayment.execute(order, userId, new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, ownedCouponId, BigDecimal.ZERO),
             requestHash, requestHash);
@@ -213,7 +213,7 @@ class CancelIntegrationTest {
         order.addItem(otherProductId, "비대상 책", "", "저자", BigDecimal.valueOf(90000), BigDecimal.valueOf(90000), 1);
         orders.save(order);
         final PaymentCoupon coupon = new PaymentCoupon(ownedCouponId, CouponType.FIXED_AMOUNT, BigDecimal.valueOf(1000),
-            BigDecimal.valueOf(5000), BigDecimal.valueOf(10000), Set.of(targetProductId));
+            BigDecimal.valueOf(5000), null, BigDecimal.valueOf(10000), Set.of(targetProductId));
         final String requestHash = UUID.randomUUID().toString();
         createPayment.execute(order, userId, new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, ownedCouponId, BigDecimal.ZERO),
             requestHash, requestHash);

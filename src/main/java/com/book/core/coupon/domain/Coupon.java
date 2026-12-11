@@ -38,6 +38,9 @@ public class Coupon extends BaseEntity {
     @Column(name = "min_order_amount", nullable = false, precision = 38, scale = 2)
     private BigDecimal minOrderAmount;
 
+    @Column(name = "max_discount_amount", precision = 38, scale = 2)
+    private BigDecimal maxDiscountAmount;
+
     @Column(name = "expired_at", nullable = false)
     private LocalDateTime expiredAt;
 
@@ -57,6 +60,7 @@ public class Coupon extends BaseEntity {
         final BigDecimal discount,
         final long maxUseCount,
         final BigDecimal minOrderAmount,
+        final BigDecimal maxDiscountAmount,
         final LocalDateTime expiredAt,
         final int totalQuantity,
         final int issuedQuantity,
@@ -68,6 +72,7 @@ public class Coupon extends BaseEntity {
         this.discount = discount;
         this.maxUseCount = maxUseCount;
         this.minOrderAmount = minOrderAmount;
+        this.maxDiscountAmount = maxDiscountAmount;
         this.expiredAt = expiredAt;
         this.totalQuantity = totalQuantity;
         this.issuedQuantity = issuedQuantity;
@@ -80,13 +85,14 @@ public class Coupon extends BaseEntity {
         final BigDecimal discount,
         final long maxUseCount,
         final BigDecimal minOrderAmount,
+        final BigDecimal maxDiscountAmount,
         final LocalDateTime expiredAt,
         final int totalQuantity,
         final LocalDateTime startsAt
     ) {
         if (name == null || name.isBlank() || name.length() > 255 || type == null || discount == null || discount.signum() < 0
             || maxUseCount <= 0 || minOrderAmount == null || minOrderAmount.signum() < 0 || expiredAt == null || totalQuantity <= 0
-            || startsAt == null || !startsAt.isBefore(expiredAt)) {
+            || startsAt == null || !startsAt.isBefore(expiredAt) || !isValidMaxDiscountAmount(type, maxDiscountAmount)) {
             throw new CoreException(ErrorCode.INVALID_REQUEST);
         }
         this.name = name;
@@ -94,6 +100,7 @@ public class Coupon extends BaseEntity {
         this.discount = discount;
         this.maxUseCount = maxUseCount;
         this.minOrderAmount = minOrderAmount;
+        this.maxDiscountAmount = maxDiscountAmount;
         this.expiredAt = expiredAt;
         this.totalQuantity = totalQuantity;
         this.issuedQuantity = 0;
@@ -113,6 +120,11 @@ public class Coupon extends BaseEntity {
     }
 
     public BigDecimal discountAmount(final BigDecimal price) {
-        return type.discountAmount(discount, price);
+        return type.discountAmount(discount, price, maxDiscountAmount);
+    }
+
+    /** 최대 할인 금액은 정률 쿠폰에만 둘 수 있고, 두면 0보다 커야 한다. null이면 상한이 없다. */
+    private static boolean isValidMaxDiscountAmount(final CouponType type, final BigDecimal maxDiscountAmount) {
+        return maxDiscountAmount == null || type == CouponType.PERCENT_RATE && maxDiscountAmount.signum() > 0;
     }
 }

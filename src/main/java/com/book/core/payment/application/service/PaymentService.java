@@ -74,6 +74,7 @@ public class PaymentService {
                 .map((final OwnedCouponResult item) -> {
                     final Set<Long> targetProductIds = couponTargetProductIds.get(item.coupon().id());
                     return new PaymentCoupon(item.id(), item.coupon().type(), item.coupon().discount(), item.coupon().minOrderAmount(),
+                        item.coupon().maxDiscountAmount(),
                         order.couponTargetAmount(targetProductIds), targetProductIds);
                 })
                 .toList();

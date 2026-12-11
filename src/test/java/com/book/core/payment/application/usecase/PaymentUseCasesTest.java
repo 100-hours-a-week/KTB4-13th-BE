@@ -111,7 +111,7 @@ class PaymentUseCasesTest {
             ReflectionTestUtils.setField(attempt, "id", 4L);
             return attempt;
         });
-        final PaymentCoupon coupon = new PaymentCoupon(7L, CouponType.FIXED_AMOUNT, BigDecimal.valueOf(1000), BigDecimal.ZERO,
+        final PaymentCoupon coupon = new PaymentCoupon(7L, CouponType.FIXED_AMOUNT, BigDecimal.valueOf(1000), BigDecimal.ZERO, null,
             BigDecimal.valueOf(10000), Set.of(10L));
 
         new CreatePaymentUseCase(payments, attempts, lockOrder, markCouponTargets, reserve, operations).execute(order, 1L,

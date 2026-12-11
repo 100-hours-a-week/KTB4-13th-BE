@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReleasePaymentPointsUseCase {
     private final PointBalanceRepositoryPort balances;
     private final PointReservationRepositoryPort reservations;
+    private final SettlePointRecoveriesUseCase settleRecoveries;
 
     @Transactional
     public void execute(final Long userId, final Long attemptId) {
@@ -33,5 +34,6 @@ public class ReleasePaymentPointsUseCase {
         }
         balance.release(reservation.amount());
         reservation.release();
+        settleRecoveries.execute(balance, reservation.amount(), "RELEASE", attemptId);
     }
 }

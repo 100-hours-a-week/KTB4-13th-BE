@@ -13,6 +13,7 @@ import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.point.application.port.PointBalanceRepositoryPort;
 import com.book.core.point.application.port.PointHistoryRepositoryPort;
+import com.book.core.point.application.port.PointRecoveryRepositoryPort;
 import com.book.core.point.application.port.PointReservationRepositoryPort;
 import com.book.core.point.domain.PointBalance;
 import com.book.core.point.domain.PointHistory;
@@ -29,7 +30,9 @@ class PaymentPointReservationUseCaseTest {
     private final PointHistoryRepositoryPort histories = mock(PointHistoryRepositoryPort.class);
     private final ReservePaymentPointsUseCase reserve = new ReservePaymentPointsUseCase(balances, reservations);
     private final ConfirmPaymentPointsUseCase confirm = new ConfirmPaymentPointsUseCase(balances, reservations, histories);
-    private final ReleasePaymentPointsUseCase release = new ReleasePaymentPointsUseCase(balances, reservations);
+    private final PointRecoveryRepositoryPort recoveries = mock(PointRecoveryRepositoryPort.class);
+    private final ReleasePaymentPointsUseCase release =
+        new ReleasePaymentPointsUseCase(balances, reservations, new SettlePointRecoveriesUseCase(recoveries, histories));
     private final PointBalance balance = new PointBalance(5L, 1L, BigDecimal.valueOf(1000));
 
     @Test

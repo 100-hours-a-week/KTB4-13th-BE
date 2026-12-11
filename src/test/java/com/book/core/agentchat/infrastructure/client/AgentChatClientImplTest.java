@@ -104,8 +104,8 @@ class AgentChatClientImplTest {
     @ValueSource(booleans = {false, true})
     void 상품_ID와_쿠폰과_포인트를_보내고_목록_밖_ISBN_담기와_주문_이동을_받는다(final boolean stream) {
         final CouponResult coupon =
-            new CouponResult(3L, "10% 할인", CouponType.PERCENT_RATE, new BigDecimal("0.10"), new BigDecimal("30000"), null,
-                LocalDateTime.parse("2026-11-30T23:59:59"));
+            new CouponResult(3L, "10% 할인", CouponType.PERCENT_RATE, new BigDecimal("0.10"), new BigDecimal("30000"),
+                new BigDecimal("5000"), LocalDateTime.parse("2026-11-30T23:59:59"));
         final AgentChatContext withBenefits = new AgentChatContext(context.products(), context.cards(),
             List.of(new OwnedCouponResult(7L, 7L, OwnedCouponStatus.ISSUED, 1, 0, coupon)), new BigDecimal("5000.00"));
         final String reply = """
@@ -118,6 +118,7 @@ class AgentChatClientImplTest {
             .andExpect(jsonPath("$.owned_coupons[0].type").value("PERCENT_RATE"))
             .andExpect(jsonPath("$.owned_coupons[0].discount").value(0.1))
             .andExpect(jsonPath("$.owned_coupons[0].min_order_amount").value(30000))
+            .andExpect(jsonPath("$.owned_coupons[0].max_discount_amount").value(5000))
             .andExpect(jsonPath("$.owned_coupons[0].expired_at").value("2026-11-30T23:59:59"))
             .andExpect(jsonPath("$.point_balance").value(5000))
             .andRespond(stream ? withSuccess("event: done\ndata: " + reply + "\n\n", MediaType.TEXT_EVENT_STREAM)

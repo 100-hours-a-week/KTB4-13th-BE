@@ -3,16 +3,18 @@ package com.book.core.product.application.service;
 import com.book.core.coupon.application.result.BestCouponResult;
 import com.book.core.coupon.application.usecase.GetBestCouponUseCase;
 import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
-import com.book.core.coupon.application.usecase.GetCouponsUseCase;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.GetProductsCommand;
-import com.book.core.coupon.application.result.CouponResult;
 import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.GetProductsResult;
 import com.book.core.product.application.result.ProductCouponPriceResult;
+import com.book.core.product.application.result.ProductDetailWithoutStock;
 import com.book.core.product.application.usecase.CreateProductRestockUseCase;
+import com.book.core.product.application.usecase.GetProductDetailCouponIdsUseCase;
+import com.book.core.product.application.usecase.GetProductDetailForDisplayUseCase;
 import com.book.core.product.application.usecase.GetProductDetailUseCase;
+import com.book.core.product.application.usecase.GetProductDisplayStockUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
 import com.book.core.product.application.usecase.GetRestockCandidatesUseCase;
@@ -28,22 +30,34 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class ProductService {
-    private final GetProductDetailUseCase getProductDetailUseCase;
+    private final GetProductDetailForDisplayUseCase getProductDetailForDisplayUseCase;
+    private final GetProductDetailCouponIdsUseCase getProductDetailCouponIdsUseCase;
     private final GetProductsUseCase getProductsUseCase;
     private final RefreshProductPopularitySnapshotUseCase refreshProductPopularitySnapshotUseCase;
     private final GetCouponTargetsUseCase couponTargetReader;
-    private final GetCouponsUseCase couponReader;
     private final GetBestCouponUseCase bestCouponReader;
+    private final GetProductDetailUseCase getProductDetailUseCase;
     private final GetRestockCandidatesUseCase getRestockCandidatesUseCase;
     private final CreateProductRestockUseCase createProductRestockUseCase;
     private final GetReceivableRestocksUseCase getReceivableRestocksUseCase;
     private final ReceiveProductRestockUseCase receiveProductRestockUseCase;
+    private final GetProductDisplayStockUseCase getProductDisplayStockUseCase;
 
     public GetProductDetailResult getProductDetail(final GetProductDetailCommand command) {
-        final var product = getProductDetailUseCase.execute(command);
-        final var couponIds = couponTargetReader.execute(List.of(product.productId()));
-        final var activeCouponIds = couponReader.execute(couponIds).stream().map(CouponResult::id).toList();
-        return product.withCouponIds(activeCouponIds);
+        final var productId = command.productId();
+        final var detail = getProductDetailForDisplayUseCase.execute(productId);
+        final int stockQuantity = getProductDisplayStockUseCase.execute(productId);
+        return GetProductDetailResult.from(detail, stockQuantity).withCouponIds(getProductDetailCouponIdsUseCase.execute(productId));
+    }
+
+    public ProductDetailWithoutStock getProductDetailWithoutStock(final GetProductDetailCommand command) {
+        final var productId = command.productId();
+        final var detail = getProductDetailForDisplayUseCase.execute(productId);
+        return new ProductDetailWithoutStock(detail, getProductDetailCouponIdsUseCase.execute(productId));
+    }
+
+    public int getProductDisplayStock(final GetProductDetailCommand command) {
+        return getProductDisplayStockUseCase.execute(command.productId());
     }
 
     public ProductCouponPriceResult getCouponPrice(final GetProductCouponPriceCommand command) {

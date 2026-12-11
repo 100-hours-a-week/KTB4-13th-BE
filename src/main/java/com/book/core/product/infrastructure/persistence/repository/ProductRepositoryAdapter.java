@@ -3,8 +3,10 @@ package com.book.core.product.infrastructure.persistence.repository;
 import com.book.core.product.application.command.ProductListCursor;
 import com.book.core.product.application.command.ProductListSort;
 import com.book.core.product.application.port.CartChangeProductRepositoryPort;
+import com.book.core.product.application.port.ProductDetailRepositoryPort;
 import com.book.core.product.application.port.ProductRepositoryPort;
 import com.book.core.product.application.result.CartChangeProductResult;
+import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.application.result.ProductListItem;
 import com.book.core.product.domain.Product;
 import jakarta.persistence.EntityManager;
@@ -21,7 +23,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 @RequiredArgsConstructor
-public class ProductRepositoryAdapter implements ProductRepositoryPort, CartChangeProductRepositoryPort {
+public class ProductRepositoryAdapter implements ProductRepositoryPort, CartChangeProductRepositoryPort, ProductDetailRepositoryPort {
     private final ProductJpaRepository jpaRepository;
     private final ProductQueryRepository queryRepository;
     private final EntityManager entityManager;
@@ -52,6 +54,16 @@ public class ProductRepositoryAdapter implements ProductRepositoryPort, CartChan
     @Override
     public Optional<Product> findActiveById(final Long productId) {
         return jpaRepository.findActiveById(productId);
+    }
+
+    @Override
+    public Optional<ProductDetail> findActiveDetail(final Long productId) {
+        return jpaRepository.findActiveDetail(productId);
+    }
+
+    @Override
+    public Optional<Long> findProductIdByBookId(final Long bookId) {
+        return jpaRepository.findProductIdByBookId(bookId);
     }
 
     @Override

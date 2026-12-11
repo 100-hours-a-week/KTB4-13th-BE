@@ -1,5 +1,6 @@
 package com.book.core.product.infrastructure.persistence.repository;
 
+import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.domain.Product;
 import java.util.List;
 import java.util.Optional;
@@ -27,6 +28,22 @@ interface ProductJpaRepository extends JpaRepository<Product, Long> {
               and book.deletedAt is null
             """)
     Optional<Product> findActiveById(@Param("productId") Long productId);
+
+    @Query("""
+            select new com.book.core.product.application.result.ProductDetail(
+                product.id, product.name, product.thumbnailUrl, book.author, book.publisher, book.publishedAt,
+                book.category, book.description, product.salePrice, product.discountedPrice
+            )
+            from Product product
+            join product.book book
+            where product.id = :productId
+              and product.deletedAt is null
+              and book.deletedAt is null
+            """)
+    Optional<ProductDetail> findActiveDetail(@Param("productId") Long productId);
+
+    @Query("select product.id from Product product where product.book.id = :bookId")
+    Optional<Long> findProductIdByBookId(@Param("bookId") Long bookId);
 
     @Query("""
             select product

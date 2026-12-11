@@ -10,10 +10,11 @@ public enum CouponType {
 
     /** 정률 할인액의 1원 미만은 대상 금액 합계에서 한 번 버린다. */
     public BigDecimal discountAmount(final BigDecimal discount, final BigDecimal price) {
-        return switch (this) {
+        final BigDecimal amount = switch (this) {
             case NONE -> BigDecimal.ZERO;
             case FIXED_AMOUNT -> discount;
             case PERCENT_RATE -> price.multiply(discount).setScale(0, RoundingMode.DOWN);
         };
+        return amount.min(price);
     }
 }

@@ -128,6 +128,8 @@ class CouponControllerTest {
                 .value("접근 권한이 없습니다."))
             .andExpect(jsonPath("$.paths['/api/v1/coupons/{couponId}/issue'].post.responses['400'].description")
                 .value(org.hamcrest.Matchers.containsString("발급 한도 초과(E4003)")))
+            .andExpect(jsonPath("$.paths['/api/v1/coupons/{couponId}/issue'].post.responses['503'].description")
+                .value(org.hamcrest.Matchers.containsString("COUPON_ISSUE_UNAVAILABLE")))
             .andExpect(jsonPath("$.paths['/api/v1/owned-coupons'].get.security[0].bearerAuth").exists())
             .andExpect(jsonPath("$.components.schemas.CouponResponse.properties.id.type").value("integer"))
             .andExpect(jsonPath("$.components.schemas.CouponResponse.properties.usedCount").doesNotExist());

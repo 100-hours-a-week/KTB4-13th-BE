@@ -3,6 +3,9 @@ package com.book.core.coupon.infrastructure.cache;
 import static com.book.core.coupon.infrastructure.cache.RedisLuaSupport.longLuaScript;
 import static com.book.core.coupon.infrastructure.cache.RedisLuaSupport.runForLong;
 
+import com.book.common.config.redis.RedisCircuitBreaker;
+import com.book.common.exception.CoreException;
+import com.book.common.exception.ErrorCode;
 import com.book.core.coupon.application.command.IssuanceRequested;
 import com.book.core.coupon.application.port.CouponIssueQueuePort;
 import java.util.List;
@@ -21,6 +24,7 @@ public class CouponIssueStreamAdapter implements CouponIssueQueuePort {
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final SoldOutProperties soldOutProperties;
+    private final RedisCircuitBreaker redisCircuitBreaker;
 
     @Value("${coupon.issuance.stream}")
     private String stream;
@@ -28,9 +32,13 @@ public class CouponIssueStreamAdapter implements CouponIssueQueuePort {
     @Override
     public Reservation reserve(final IssuanceRequested issue) {
         final String prefix = "coupon:" + issue.couponId() + ":";
-        final long result =
-            runForLong(redis, reserveScript, List.of(prefix + "stock", prefix + "sold_out", prefix + "reservations", stream),
-                issue.userId(), soldOutProperties.ttlSeconds(), objectMapper.writeValueAsString(issue));
+        final List<String> keys = List.of(prefix + "stock", prefix + "sold_out", prefix + "reservations", stream);
+        final String payload = objectMapper.writeValueAsString(issue);
+        final long result = redisCircuitBreaker.call(
+            () -> runForLong(redis, reserveScript, keys, issue.userId(), soldOutProperties.ttlSeconds(), payload),
+            (final RuntimeException cause) -> {
+                throw new CoreException(ErrorCode.COUPON_ISSUE_UNAVAILABLE, cause);
+            });
         return switch ((int) result) {
             case 1 -> Reservation.ACCEPTED;
             case 0 -> Reservation.SOLD_OUT;

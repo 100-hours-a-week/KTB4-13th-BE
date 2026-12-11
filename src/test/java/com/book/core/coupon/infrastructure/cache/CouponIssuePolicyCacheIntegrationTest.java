@@ -10,11 +10,13 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 
+import com.book.common.config.redis.RedisCircuitBreaker;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.coupon.application.result.CouponIssueState;
 import com.book.core.coupon.application.result.CouponIssueState.Stock;
 import com.book.core.coupon.domain.CouponIssuePolicy;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -131,7 +133,7 @@ class CouponIssuePolicyCacheIntegrationTest {
         doReturn(List.of("LOAD", "")).when(failingRedis).execute(any(), anyList(), anyString(), anyString(), anyString(), anyString());
         doThrow(releaseFailure).when(failingRedis).execute(any(), anyList(), anyString());
         final CouponIssuePolicyCacheAdapter cache =
-            new CouponIssuePolicyCacheAdapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000));
+            adapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000));
 
         assertThatThrownBy(() -> cache.getOrLoad(6L, () -> {
             throw loadFailure;
@@ -146,7 +148,7 @@ class CouponIssuePolicyCacheIntegrationTest {
         doReturn(true).when(failingRedis).expire(anyString(), any(Duration.class));
         doReturn(null).when(failingRedis).execute(any(), anyList(), anyString());
         final CouponIssuePolicyCacheAdapter cache =
-            new CouponIssuePolicyCacheAdapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000));
+            adapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000));
 
         assertThatThrownBy(() -> cache.getOrLoad(8L, () -> POLICY)).isInstanceOf(IllegalStateException.class).hasMessage("Lua 결과 null");
     }
@@ -157,7 +159,7 @@ class CouponIssuePolicyCacheIntegrationTest {
         final IllegalStateException saveFailure = new IllegalStateException("캐시 저장 실패");
         doThrow(saveFailure).when(failingRedis).opsForHash();
         final CouponIssuePolicyCacheAdapter cache =
-            new CouponIssuePolicyCacheAdapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000));
+            adapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000));
 
         assertThatThrownBy(() -> cache.getOrLoad(7L, () -> POLICY)).isSameAs(saveFailure);
         assertThat(redisTemplate.opsForValue().get("coupon:7:issue-policy:lock")).isNull();
@@ -209,7 +211,7 @@ class CouponIssuePolicyCacheIntegrationTest {
         final JsonMapper mapper = JsonMapper.builder().build();
         doReturn(List.of("UNKNOWN", ""), List.of("HIT", mapper.writeValueAsString(POLICY), Stock.UNKNOWN.name())).when(redis).execute(any(),
             anyList(), anyString(), anyString(), anyString(), anyString());
-        final CouponIssuePolicyCacheAdapter cache = new CouponIssuePolicyCacheAdapter(redis, mapper, new CacheProperties(10_000, 5_000));
+        final CouponIssuePolicyCacheAdapter cache = adapter(redis, mapper, new CacheProperties(10_000, 5_000));
 
         assertThatThrownBy(() -> cache.getOrLoad(10L, () -> {
             throw new AssertionError("알 수 없는 Lua 상태에서는 DB를 읽지 않아야 합니다.");
@@ -386,7 +388,16 @@ class CouponIssuePolicyCacheIntegrationTest {
     }
 
     private CouponIssuePolicyCacheAdapter cache(final long ttlMs) {
-        return new CouponIssuePolicyCacheAdapter(redisTemplate, JsonMapper.builder().build(), new CacheProperties(ttlMs, 5_000));
+        return adapter(redisTemplate, JsonMapper.builder().build(), new CacheProperties(ttlMs, 5_000));
+    }
+
+    private static CouponIssuePolicyCacheAdapter adapter(
+        final StringRedisTemplate redis,
+        final JsonMapper mapper,
+        final CacheProperties cacheProperties
+    ) {
+        final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        return new CouponIssuePolicyCacheAdapter(redis, mapper, cacheProperties, new RedisCircuitBreaker(meters), meters);
     }
 
     private static void await(final CountDownLatch latch) {

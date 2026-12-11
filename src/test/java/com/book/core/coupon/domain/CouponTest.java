@@ -1,7 +1,10 @@
 package com.book.core.coupon.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.book.common.exception.CoreException;
+import com.book.common.exception.ErrorCode;
 import com.book.core.coupon.domain.enums.CouponType;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -30,7 +33,35 @@ class CouponTest {
         assertThat(coupon(CouponType.NONE, "3000").discountAmount(new BigDecimal("18000"))).isEqualByComparingTo("0");
     }
 
+    @Test
+    void 정률_쿠폰_할인액은_최대_할인_금액을_넘지_않는다() {
+        assertThat(percentCoupon("5000").discountAmount(new BigDecimal("100000"))).isEqualByComparingTo("5000");
+        assertThat(percentCoupon("5000").discountAmount(new BigDecimal("50000"))).isEqualByComparingTo("5000");
+        assertThat(percentCoupon("5000").discountAmount(new BigDecimal("40000"))).isEqualByComparingTo("4000");
+        assertThat(coupon(CouponType.PERCENT_RATE, "0.10").discountAmount(new BigDecimal("1000000"))).isEqualByComparingTo("100000");
+    }
+
+    @Test
+    void 최대_할인_금액은_정률_쿠폰의_양의_정수_원만_허용한다() {
+        assertThat(newCoupon(CouponType.PERCENT_RATE, "0.10", new BigDecimal("5000")).maxDiscountAmount()).isEqualByComparingTo("5000");
+        assertThat(newCoupon(CouponType.PERCENT_RATE, "0.10", null).maxDiscountAmount()).isNull();
+        assertThatThrownBy(() -> newCoupon(CouponType.FIXED_AMOUNT, "3000", new BigDecimal("5000"))).isInstanceOfSatisfying(
+            CoreException.class, (final CoreException e) -> assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
+        assertThatThrownBy(() -> newCoupon(CouponType.PERCENT_RATE, "0.10", BigDecimal.ZERO)).isInstanceOf(CoreException.class);
+        assertThatThrownBy(() -> newCoupon(CouponType.PERCENT_RATE, "0.10", new BigDecimal("1000.50"))).isInstanceOf(CoreException.class);
+    }
+
+    private Coupon percentCoupon(final String maxDiscountAmount) {
+        return new Coupon(1L, "쿠폰", CouponType.PERCENT_RATE, new BigDecimal("0.10"), 1L, BigDecimal.ZERO, new BigDecimal(maxDiscountAmount),
+            now.plusDays(7), 100, 0, now.minusDays(1));
+    }
+
+    private Coupon newCoupon(final CouponType type, final String discount, final BigDecimal maxDiscountAmount) {
+        return new Coupon("쿠폰", type, new BigDecimal(discount), 1L, BigDecimal.ZERO, maxDiscountAmount, now.plusDays(7), 100,
+            now.minusDays(1));
+    }
+
     private Coupon coupon(final CouponType type, final String discount) {
-        return new Coupon(1L, "쿠폰", type, new BigDecimal(discount), 1L, BigDecimal.ZERO, now.plusDays(7), 100, 0, now.minusDays(1));
+        return new Coupon(1L, "쿠폰", type, new BigDecimal(discount), 1L, BigDecimal.ZERO, null, now.plusDays(7), 100, 0, now.minusDays(1));
     }
 }

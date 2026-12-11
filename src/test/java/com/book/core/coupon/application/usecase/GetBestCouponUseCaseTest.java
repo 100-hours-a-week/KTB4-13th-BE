@@ -121,7 +121,7 @@ class GetBestCouponUseCaseTest {
 
     @Test
     void 재고_신호가_가용이어도_DB에서_품절이면_쿠폰을_제외한다() {
-        final Coupon soldOut = new Coupon(1L, "쿠폰1", CouponType.FIXED_AMOUNT, new BigDecimal("3000"), 1L, BigDecimal.ZERO,
+        final Coupon soldOut = new Coupon(1L, "쿠폰1", CouponType.FIXED_AMOUNT, new BigDecimal("3000"), 1L, BigDecimal.ZERO, null,
             now.plusDays(7), 1, 1, now.minusDays(1));
         coupons(soldOut);
         doReturn(new CouponIssueState(CouponIssuePolicy.from(soldOut), Stock.AVAILABLE)).when(couponCacheRepository).getOrLoad(eq(1L),
@@ -155,6 +155,20 @@ class GetBestCouponUseCaseTest {
                 assertThat(best.couponId()).isEqualTo(1L);
                 assertThat(best.discountAmount()).isEqualByComparingTo("10000");
             });
+    }
+
+    @Test
+    void 최대_할인_금액을_적용한_할인액으로_쿠폰을_비교한다() {
+        final Coupon capped = new Coupon(2L, "쿠폰2", CouponType.PERCENT_RATE, new BigDecimal("0.10"), 1L, BigDecimal.ZERO,
+            new BigDecimal("1000"), now.plusDays(7), 100, 0, now.minusDays(1));
+        coupons(fixed(1L, "1500"), capped);
+
+        assertThat(useCase.execute(USER_ID, Set.of(1L, 2L), SALE_PRICE, now)).hasValueSatisfying((final BestCouponResult best) -> {
+            assertThat(best.couponId()).isEqualTo(1L);
+            assertThat(best.discountAmount()).isEqualByComparingTo("1500");
+        });
+        assertThat(useCase.execute(USER_ID, Set.of(2L), SALE_PRICE, now)).map(BestCouponResult::discountAmount)
+            .hasValueSatisfying((final BigDecimal amount) -> assertThat(amount).isEqualByComparingTo("1000"));
     }
 
     @Test
@@ -219,6 +233,7 @@ class GetBestCouponUseCaseTest {
         final LocalDateTime startsAt,
         final LocalDateTime expiredAt
     ) {
-        return new Coupon(id, "쿠폰" + id, type, new BigDecimal(discount), 1L, new BigDecimal(minOrderAmount), expiredAt, 100, 0, startsAt);
+        return new Coupon(id, "쿠폰" + id, type, new BigDecimal(discount), 1L, new BigDecimal(minOrderAmount), null, expiredAt, 100, 0,
+            startsAt);
     }
 }

@@ -19,6 +19,7 @@ import com.book.core.auth.infrastructure.security.JwtAuthenticationEntryPoint;
 import com.book.support.config.WebCorsConfiguration;
 import com.book.core.coupon.api.converter.CouponCommandConverter;
 import com.book.core.coupon.api.converter.CouponResultConverter;
+import com.book.core.coupon.application.command.CreateCouponCommand;
 import com.book.core.coupon.application.command.IssueCouponCommand;
 import com.book.core.coupon.application.command.GetOwnedCouponsCommand;
 import com.book.core.coupon.application.command.GetCouponsCommand;
@@ -39,6 +40,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -57,6 +59,9 @@ import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration;
     MultipleOpenApiSupportConfiguration.class})
 @ActiveProfiles("test")
 class CouponControllerTest {
+    private static final LocalDateTime START = LocalDateTime.of(2026, 12, 1, 9, 0);
+    private static final LocalDateTime END = LocalDateTime.of(2026, 12, 31, 9, 0);
+
     @Autowired
     private MockMvc mvc;
 
@@ -75,6 +80,46 @@ class CouponControllerTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void 관리자_쿠폰_생성은_최대_할인_금액을_Command로_옮기고_응답한다() throws Exception {
+        final CreateCouponCommand command = new CreateCouponCommand("할인", CouponType.PERCENT_RATE, new BigDecimal("0.10"), 1L,
+            new BigDecimal("1000"), new BigDecimal("5000.00"), 100, START, END);
+        when(couponService.createCoupon(command)).thenReturn(new CouponResult(10L, "할인", CouponType.PERCENT_RATE,
+            new BigDecimal("0.10"), new BigDecimal("1000"), new BigDecimal("5000"), END));
+
+        mvc.perform(post("/admin-api/v1/coupons").contentType(MediaType.APPLICATION_JSON).content(createBody("5000.00")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.id").value(10))
+            .andExpect(jsonPath("$.data.maxDiscountAmount").value(5000));
+        verify(couponService).createCoupon(command);
+    }
+
+    @Test
+    void 관리자_쿠폰_생성은_최대_할인_금액이_없으면_null로_옮긴다() throws Exception {
+        final CreateCouponCommand command = new CreateCouponCommand("할인", CouponType.PERCENT_RATE, new BigDecimal("0.10"), 1L,
+            new BigDecimal("1000"), null, 100, START, END);
+        when(couponService.createCoupon(command)).thenReturn(new CouponResult(10L, "할인", CouponType.PERCENT_RATE,
+            new BigDecimal("0.10"), new BigDecimal("1000"), null, END));
+
+        mvc.perform(post("/admin-api/v1/coupons").contentType(MediaType.APPLICATION_JSON).content(createBody("null")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.maxDiscountAmount").doesNotExist());
+        verify(couponService).createCoupon(command);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1000", "1000.123"})
+    void 관리자_쿠폰_생성은_잘못된_최대_할인_금액을_HTTP_경계에서_거부한다(final String maxDiscountAmount) throws Exception {
+        mvc.perform(post("/admin-api/v1/coupons").contentType(MediaType.APPLICATION_JSON).content(createBody(maxDiscountAmount)))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("E400"));
+        verifyNoInteractions(couponService);
+    }
+
+    private static String createBody(final String maxDiscountAmount) {
+        return """
+            {"name":"할인","type":"PERCENT_RATE","discount":0.10,"maxUseCount":1,"minOrderAmount":1000,"maxDiscountAmount":%s,
+            "totalQuantity":100,"startsAt":"2026-12-01T09:00:00","expiredAt":"2026-12-31T09:00:00"}
+            """.formatted(maxDiscountAmount);
     }
 
     @Test

@@ -137,6 +137,16 @@ class OrderTest {
     }
 
     @Test
+    void 쿠폰_대상_상품의_주문_금액_합계를_계산한다() {
+        final Order order = Order.create(42L, "order_coupon_base", null);
+        addOrderItem(order, 101L, 2, BigDecimal.valueOf(10000));
+        addOrderItem(order, 102L, 1, BigDecimal.valueOf(90000));
+
+        assertThat(order.couponTargetAmount(Set.of(101L))).isEqualByComparingTo("20000");
+        assertThat(order.couponTargetAmount(Set.of())).isEqualByComparingTo("0");
+    }
+
+    @Test
     void 쿠폰_대상을_기록하지_않은_이전_주문은_남은_대상_금액이_없다() {
         final Order order = Order.create(42L, "order_legacy", null);
         addOrderItem(order, 101L, 1, BigDecimal.valueOf(10000));

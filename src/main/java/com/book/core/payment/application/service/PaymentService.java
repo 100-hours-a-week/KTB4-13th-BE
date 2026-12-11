@@ -74,7 +74,7 @@ public class PaymentService {
                 .map((final OwnedCouponResult item) -> {
                     final Set<Long> targetProductIds = couponTargetProductIds.get(item.coupon().id());
                     return new PaymentCoupon(item.id(), item.coupon().type(), item.coupon().discount(), item.coupon().minOrderAmount(),
-                        couponBaseAmount(order, targetProductIds), targetProductIds);
+                        order.couponTargetAmount(targetProductIds), targetProductIds);
                 })
                 .toList();
         final BigDecimal pointBalance = getPointBalanceUseCase.execute(command.userId());
@@ -157,10 +157,5 @@ public class PaymentService {
             }
         }
         return targetProductIds;
-    }
-
-    private static BigDecimal couponBaseAmount(final Order order, final Set<Long> targetProductIds) {
-        return order.items().stream().filter((final OrderItem item) -> targetProductIds.contains(item.productId()))
-            .map(OrderItem::totalPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 }

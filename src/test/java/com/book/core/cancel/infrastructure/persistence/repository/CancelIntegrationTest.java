@@ -194,6 +194,50 @@ class CancelIntegrationTest {
     }
 
     @Test
+    void 비대상_상품_취소는_쿠폰을_유지하고_대상_상품_취소는_남은_대상_금액으로_쿠폰을_깨뜨린다() {
+        final long userId = 10010L;
+        final long targetProductId = 1000000L + userId;
+        final long otherProductId = 2000000L + userId;
+        insertProduct(targetProductId, 900000L + userId);
+        insertProduct(otherProductId, otherProductId);
+        jdbc.update(
+            "INSERT INTO coupon (id, name, type, discount, max_use_count, min_order_amount, expired_at, created_at, updated_at, "
+                + "total_quantity, issued_quantity, starts_at) VALUES (?, '대상 취소 테스트', 'FIXED_AMOUNT', 1000, 1, 5000, "
+                + "TIMESTAMPADD(DAY, 7, CURRENT_TIMESTAMP), NOW(), NOW(), 100, 1, NOW())",
+            userId);
+        final Long ownedCouponId = coupons.save(new OwnedCoupon(userId, userId, OwnedCouponStatus.ISSUED, 1L, 0L)).id();
+        points.save(new PointBalance(null, userId, BigDecimal.ZERO));
+
+        final Order order = Order.create(userId, "test-cancel-" + UUID.randomUUID(), null);
+        order.addItem(targetProductId, "대상 책", "", "저자", BigDecimal.valueOf(10000), BigDecimal.valueOf(10000), 1);
+        order.addItem(otherProductId, "비대상 책", "", "저자", BigDecimal.valueOf(90000), BigDecimal.valueOf(90000), 1);
+        orders.save(order);
+        final PaymentCoupon coupon = new PaymentCoupon(ownedCouponId, CouponType.FIXED_AMOUNT, BigDecimal.valueOf(1000),
+            BigDecimal.valueOf(5000), BigDecimal.valueOf(10000), Set.of(targetProductId));
+        final String requestHash = UUID.randomUUID().toString();
+        createPayment.execute(order, userId, new PaymentDiscount(List.of(coupon), BigDecimal.ZERO, ownedCouponId, BigDecimal.ZERO),
+            requestHash, requestHash);
+        final Long attemptId = attempts.findByRequestHash(requestHash).orElseThrow().id();
+        completePayment.execute(order.key(), attemptId, new ApprovedPaymentResult("test-target-pg", PaymentMethod.CARD, "test"));
+        final Long targetItemId = jdbc.queryForObject("select id from order_item where order_id = ? and product_id = ?", Long.class,
+            order.id(), targetProductId);
+        final Long otherItemId = jdbc.queryForObject("select id from order_item where order_id = ? and product_id = ?", Long.class,
+            order.id(), otherProductId);
+        assertThat(jdbc.queryForObject("select coupon_target from order_item where id = ?", Boolean.class, targetItemId)).isTrue();
+        assertThat(jdbc.queryForObject("select coupon_target from order_item where id = ?", Boolean.class, otherItemId)).isFalse();
+
+        service.partialCancel(new PartialCancelCommand(userId, new PartialCancelAction(order.key(), otherItemId, 1L), "other"));
+        assertThat(balances.findByOrderId(order.id()).orElseThrow().cancellableCouponAmount()).isEqualByComparingTo("1000");
+        assertThat(coupons.findByUserIdAndCouponId(userId, userId).orElseThrow().status()).isEqualTo(OwnedCouponStatus.USED);
+
+        service.partialCancel(new PartialCancelCommand(userId, new PartialCancelAction(order.key(), targetItemId, 1L), "target"));
+        assertThat(balances.findByOrderId(order.id()).orElseThrow().cancellableCouponAmount()).isEqualByComparingTo("0");
+        assertThat(coupons.findByUserIdAndCouponId(userId, userId).orElseThrow().status()).isEqualTo(OwnedCouponStatus.ISSUED);
+        assertThat(jdbc.queryForObject("select canceled_coupon_amount from `cancel` where order_id = ? order by id desc limit 1",
+            BigDecimal.class, order.id())).isEqualByComparingTo("1000");
+    }
+
+    @Test
     void 쿠폰_복원_실패는_앞서_변경한_주문도_롤백하고_취소내역을_남기지_않는다() {
         final Order order = fixture(10004L, 5, true, false);
         assertThatThrownBy(() -> service.cancel(new CancelCommand(10004L, new CancelAction(order.key()), "request")))

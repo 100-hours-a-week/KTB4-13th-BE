@@ -25,10 +25,10 @@ class CreateCouponUseCaseTest {
         final LocalDateTime startsAt = LocalDateTime.now();
         final LocalDateTime expiredAt = startsAt.plusDays(7);
         final var savedCoupon =
-            new Coupon(10L, "신규 쿠폰", CouponType.FIXED_AMOUNT, BigDecimal.TEN, 2L, BigDecimal.ZERO, expiredAt, 5, 0, startsAt);
+            new Coupon(10L, "신규 쿠폰", CouponType.FIXED_AMOUNT, BigDecimal.TEN, 2L, BigDecimal.ZERO, null, expiredAt, 5, 0, startsAt);
         when(couponRepository.save(any(Coupon.class))).thenReturn(savedCoupon);
         final var command =
-            new CreateCouponCommand("신규 쿠폰", CouponType.FIXED_AMOUNT, BigDecimal.TEN, 2L, BigDecimal.ZERO, 5, startsAt, expiredAt);
+            new CreateCouponCommand("신규 쿠폰", CouponType.FIXED_AMOUNT, BigDecimal.TEN, 2L, BigDecimal.ZERO, null, 5, startsAt, expiredAt);
 
         final var result = useCase.execute(command);
 

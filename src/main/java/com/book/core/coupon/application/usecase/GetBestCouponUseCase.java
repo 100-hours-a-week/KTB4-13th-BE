@@ -49,7 +49,7 @@ public class GetBestCouponUseCase {
         if (userId == null) {
             usableCouponIds = Set.of();
         } else {
-            usableCouponIds = couponIdsOf(ownedCouponRepository.findOwnedCouponIds(userId, couponIds, now));
+            usableCouponIds = couponIdsOf(ownedCouponRepository.findUsableByCouponIds(userId, couponIds, now));
         }
         return couponRepository.findActiveByIds(couponIds).stream()
             .filter((final Coupon coupon) -> usableCouponIds.contains(coupon.id()) || isReceivable(userId, coupon, now))
@@ -62,7 +62,10 @@ public class GetBestCouponUseCase {
     private boolean isReceivable(final Long userId, final Coupon coupon, final LocalDateTime now) {
         final CouponIssueState state = issueState(coupon);
         final CouponIssuePolicy policy = state.policy();
-        if (!policy.isIssuableAt(now) || policy.soldOut() || state.stock() == Stock.EXHAUSTED) {
+        if (!policy.isIssuableAt(now) || state.stock() == Stock.EXHAUSTED) {
+            return false;
+        }
+        if (policy.soldOut() && (state.stock() != Stock.AVAILABLE || !coupon.isIssuableAt(now) || coupon.isSoldOut())) {
             return false;
         }
         // 발급 API와 같은 기준으로, 삭제된 보유 기록까지 이미 받은 쿠폰으로 본다.

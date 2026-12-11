@@ -51,7 +51,7 @@ class GetBestCouponUseCaseTest {
                 new CouponIssuePolicy(loaded.startsAt(), loaded.expiredAt(), loaded.maxUseCount(), soldOutCouponIds.contains(couponId));
             return new CouponIssueState(policy, Stock.UNKNOWN);
         });
-        when(ownedCouponRepository.findOwnedCouponIds(eq(USER_ID), any(), eq(now))).thenReturn(List.of());
+        when(ownedCouponRepository.findUsableByCouponIds(eq(USER_ID), any(), eq(now))).thenReturn(List.of());
     }
 
     @Test
@@ -107,6 +107,27 @@ class GetBestCouponUseCaseTest {
             .getOrLoad(eq(1L), any());
 
         assertThat(useCase.execute(USER_ID, Set.of(1L, 2L), SALE_PRICE, now)).isEmpty();
+    }
+
+    @Test
+    void 재고가_복구되면_캐시가_품절이어도_DB에서_발급_가능한_쿠폰을_고른다() {
+        final Coupon available = fixed(1L, "3000");
+        coupons(available);
+        final CouponIssuePolicy stale = new CouponIssuePolicy(available.startsAt(), available.expiredAt(), 1L, true);
+        doReturn(new CouponIssueState(stale, Stock.AVAILABLE)).when(couponCacheRepository).getOrLoad(eq(1L), any());
+
+        assertThat(useCase.execute(USER_ID, Set.of(1L), SALE_PRICE, now)).map(BestCouponResult::couponId).contains(1L);
+    }
+
+    @Test
+    void 재고_신호가_가용이어도_DB에서_품절이면_쿠폰을_제외한다() {
+        final Coupon soldOut = new Coupon(1L, "쿠폰1", CouponType.FIXED_AMOUNT, new BigDecimal("3000"), 1L, BigDecimal.ZERO,
+            now.plusDays(7), 1, 1, now.minusDays(1));
+        coupons(soldOut);
+        doReturn(new CouponIssueState(CouponIssuePolicy.from(soldOut), Stock.AVAILABLE)).when(couponCacheRepository).getOrLoad(eq(1L),
+            any());
+
+        assertThat(useCase.execute(USER_ID, Set.of(1L), SALE_PRICE, now)).isEmpty();
     }
 
     @Test
@@ -174,7 +195,7 @@ class GetBestCouponUseCaseTest {
 
     private void owned(final Long couponId) {
         final OwnedCoupon ownedCoupon = ownedCoupon(couponId);
-        when(ownedCouponRepository.findOwnedCouponIds(eq(USER_ID), any(), eq(now))).thenReturn(List.of(ownedCoupon));
+        when(ownedCouponRepository.findUsableByCouponIds(eq(USER_ID), any(), eq(now))).thenReturn(List.of(ownedCoupon));
         when(ownedCouponRepository.existsByUserIdAndCouponId(USER_ID, couponId)).thenReturn(true);
     }
 

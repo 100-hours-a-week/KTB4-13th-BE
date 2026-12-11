@@ -24,7 +24,7 @@ class FindOwnedCouponsForCheckoutUseCaseTest {
 
     @Test
     void 체크아웃_조회는_대상_ID와_기준_시간을_전달한다() {
-        when(ownedCouponRepository.findOwnedCouponIds(42L, Set.of(10L), now)).thenReturn(List.of(ownedCoupon(0L)));
+        when(ownedCouponRepository.findUsableByCouponIds(42L, Set.of(10L), now)).thenReturn(List.of(ownedCoupon(0L)));
         when(couponRepository.findAllById(Set.of(10L))).thenReturn(List.of(coupon(10L)));
         assertThat(new FindOwnedCouponsForCheckoutUseCase(ownedCouponRepository, couponRepository).execute(42L, Set.of(10L), now))
             .singleElement().satisfies((final var result) -> {
@@ -39,7 +39,7 @@ class FindOwnedCouponsForCheckoutUseCaseTest {
         final var useCase = new FindOwnedCouponsForCheckoutUseCase(ownedCouponRepository, couponRepository);
         assertThat(useCase.execute(42L, Set.of(), now)).isEmpty();
         verifyNoInteractions(ownedCouponRepository, couponRepository);
-        when(ownedCouponRepository.findOwnedCouponIds(42L, Set.of(10L), now)).thenReturn(List.of());
+        when(ownedCouponRepository.findUsableByCouponIds(42L, Set.of(10L), now)).thenReturn(List.of());
         assertThat(useCase.execute(42L, Set.of(10L), now)).isEmpty();
         verifyNoInteractions(couponRepository);
     }

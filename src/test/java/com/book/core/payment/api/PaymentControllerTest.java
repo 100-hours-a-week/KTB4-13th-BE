@@ -1,6 +1,7 @@
 package com.book.core.payment.api;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -26,6 +27,8 @@ import com.book.core.payment.application.result.PaymentCreationResult;
 import com.book.support.config.WebCorsConfiguration;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springdoc.core.configuration.SpringDocConfiguration;
 import org.springdoc.core.properties.SpringDocConfigProperties;
 import org.springdoc.webmvc.core.configuration.MultipleOpenApiSupportConfiguration;
@@ -82,6 +85,17 @@ class PaymentControllerTest {
     }
 
     @Test
+    void 소수_최종_결제_금액_검증_오류는_400과_E2003으로_응답한다() throws Exception {
+        authenticate();
+        final CreatePaymentCommand command = new CreatePaymentCommand(42L, "order", 10L, BigDecimal.ZERO, "request-key");
+        doThrow(new CoreException(ErrorCode.PAYMENT_AMOUNT_NOT_WHOLE_WON)).when(paymentService).create(command);
+        mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer test-token").header("Idempotency-Key", "request-key")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"orderKey\":\"order\",\"useOwnedCouponId\":10,\"usePoint\":0}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false)).andExpect(jsonPath("$.code").value("E2003"));
+        verify(paymentService).create(command);
+    }
+
+    @Test
     void 결제_생성은_멱등키가_없으면_안전하게_거부한다() throws Exception {
         authenticate();
         mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer test-token").contentType(MediaType.APPLICATION_JSON)
@@ -133,6 +147,24 @@ class PaymentControllerTest {
     }
 
     @Test
+    void 요청키가_없으면_HTTP에서_거부한다() throws Exception {
+        authenticate();
+        mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer test-token").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"orderKey\":\"order\"}")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("E400"));
+        verifyNoInteractions(paymentService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "bad key", "key/one", "한글"})
+    void 요청키_형식이_잘못되면_HTTP에서_거부한다(final String requestKey) throws Exception {
+        authenticate();
+        mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer test-token").header("Idempotency-Key", requestKey)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"orderKey\":\"order\"}")).andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("E400"));
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
     void 필수_키_누락과_공백_주문키는_HTTP에서_거부한다() throws Exception {
         authenticate();
         mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer test-token").header("Idempotency-Key", "request-key")
@@ -166,7 +198,10 @@ class PaymentControllerTest {
     void OpenAPI에_일반_결제_성공_실패_계약을_노출한다() throws Exception {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andExpect(jsonPath("$.paths['/api/v1/payments'].post").exists())
             .andExpect(jsonPath("$.paths['/api/v1/payments'].post.parameters[0].name").value("Idempotency-Key"))
-
+            .andExpect(jsonPath("$.paths['/api/v1/payments'].post.parameters[0].required").value(true))
+            .andExpect(jsonPath("$.paths['/api/v1/payments'].post.parameters[0].schema.pattern").value("[A-Za-z0-9_-]{1,100}"))
+            .andExpect(jsonPath("$.paths['/api/v1/payments'].post.description", containsString("원 단위 정수")))
+            .andExpect(jsonPath("$.paths['/api/v1/payments'].post.description", containsString("400(E2003)")))
             .andExpect(jsonPath("$.paths['/api/v1/payments/callback/success'].post").exists())
             .andExpect(jsonPath("$.paths['/api/v1/payments/callback/fail'].post").exists())
             .andExpect(jsonPath("$.paths['/api/v1/payments/callback/fail'].post.responses['409']").exists())

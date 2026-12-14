@@ -1,5 +1,6 @@
 package com.book.core.cart.api;
 
+import com.book.common.api.IdempotencyKey;
 import com.book.common.config.security.UserId;
 import com.book.common.response.ApiResponse;
 import com.book.core.cart.api.converter.CartCommandConverter;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -40,8 +42,12 @@ class CartController implements CartControllerSpec {
 
     @Override
     @PostMapping("/items")
-    public ResponseEntity<ApiResponse<Void>> addCartItem(@UserId final Long userId, @Valid @RequestBody final AddCartItemRequest request) {
-        final AddCartItemCommand command = commandConverter.toAddCartItemCommand(userId, request);
+    public ResponseEntity<ApiResponse<Void>> addCartItem(
+        @UserId final Long userId,
+        @Valid @RequestBody final AddCartItemRequest request,
+        @RequestHeader(name = "Idempotency-Key", required = false) @IdempotencyKey final String requestKey
+    ) {
+        final AddCartItemCommand command = commandConverter.toAddCartItemCommand(userId, request, requestKey);
         cartService.addCartItem(command);
         return ResponseEntity.ok(ApiResponse.ok());
     }

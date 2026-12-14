@@ -1,5 +1,6 @@
 package com.book.core.cancel.api;
 
+import com.book.common.api.IdempotencyKey;
 import com.book.common.config.security.UserId;
 import com.book.common.response.ApiResponse;
 import com.book.core.cancel.api.converter.CancelCommandConverter;
@@ -8,7 +9,6 @@ import com.book.core.cancel.api.request.PartialCancelRequest;
 import com.book.core.cancel.api.spec.CancelControllerSpec;
 import com.book.core.cancel.application.service.CancelService;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Pattern;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RequestHeader;
 import lombok.RequiredArgsConstructor;
@@ -28,7 +28,7 @@ class CancelController implements CancelControllerSpec {
     @PostMapping("/api/v1/cancel")
     public ResponseEntity<ApiResponse<Void>> cancel(
         @UserId final Long userId,
-        @Pattern(regexp = "[A-Za-z0-9_-]{1,100}") @RequestHeader("Idempotency-Key") final String requestKey,
+        @RequestHeader("Idempotency-Key") @IdempotencyKey final String requestKey,
         @Valid @RequestBody final CancelRequest request
     ) {
         cancelService.cancel(commandConverter.toCancelCommand(userId, requestKey, request));
@@ -39,7 +39,7 @@ class CancelController implements CancelControllerSpec {
     @PostMapping("/api/v1/partial-cancel")
     public ResponseEntity<ApiResponse<Void>> partialCancel(
         @UserId final Long userId,
-        @RequestHeader("Idempotency-Key") final String requestKey,
+        @RequestHeader("Idempotency-Key") @IdempotencyKey final String requestKey,
         @Valid @RequestBody final PartialCancelRequest request
     ) {
         cancelService.partialCancel(commandConverter.toPartialCancelCommand(userId, requestKey, request));

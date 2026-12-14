@@ -1,5 +1,6 @@
 package com.book.core.payment.api;
 
+import com.book.common.api.IdempotencyKey;
 import com.book.common.config.security.UserId;
 import com.book.common.response.ApiResponse;
 import com.book.core.payment.api.converter.PaymentCommandConverter;
@@ -10,7 +11,6 @@ import com.book.core.payment.application.service.PaymentService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -35,7 +35,7 @@ class PaymentController implements PaymentControllerSpec {
     public ResponseEntity<ApiResponse<CreatePaymentResponse>> create(
         @UserId final Long userId,
         @Valid @RequestBody final CreatePaymentRequest request,
-        @RequestHeader("Idempotency-Key") @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{1,100}") final String requestKey
+        @RequestHeader("Idempotency-Key") @IdempotencyKey final String requestKey
     ) {
         final var result = paymentService.create(commandConverter.toCreateCommand(userId, request, requestKey));
         return ResponseEntity.ok(ApiResponse.ok(new CreatePaymentResponse(result.paymentId(), result.pgOrderId())));

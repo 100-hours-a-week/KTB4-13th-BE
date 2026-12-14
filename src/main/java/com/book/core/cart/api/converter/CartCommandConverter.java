@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class CartCommandConverter {
-    public AddCartItemCommand toAddCartItemCommand(final Long userId, final AddCartItemRequest request) {
-        return new AddCartItemCommand(userId, request.productId(), request.quantity());
+    public AddCartItemCommand toAddCartItemCommand(final Long userId, final AddCartItemRequest request, final String requestKey) {
+        return new AddCartItemCommand(userId, request.productId(), request.quantity(), requestKey);
     }
 
     public GetCartCommand toGetCartCommand(final Long userId) {

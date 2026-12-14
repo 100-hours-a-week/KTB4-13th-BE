@@ -15,14 +15,15 @@ public class CouponResultConverter {
 
     public CouponResponse toCouponResponse(final CouponResult coupon) {
         return new CouponResponse(coupon.id(), coupon.name(), coupon.type(), coupon.discount(), coupon.minOrderAmount(),
-            coupon.expiredAt());
+            coupon.maxDiscountAmount(), coupon.expiredAt());
     }
 
     public List<OwnedCouponResponse> toOwnedCouponResponses(final List<OwnedCouponResult> ownedCoupons) {
         return ownedCoupons.stream().map((final var ownedCoupon) -> {
             final var coupon = ownedCoupon.coupon();
             return new OwnedCouponResponse(ownedCoupon.id(), coupon.id(), ownedCoupon.state(), coupon.name(), coupon.type(),
-                coupon.discount(), coupon.minOrderAmount(), ownedCoupon.maxUseCount(), ownedCoupon.usedCount(), coupon.expiredAt());
+                coupon.discount(), coupon.minOrderAmount(), coupon.maxDiscountAmount(), ownedCoupon.maxUseCount(), ownedCoupon.usedCount(),
+                coupon.expiredAt());
         }).toList();
     }
 }

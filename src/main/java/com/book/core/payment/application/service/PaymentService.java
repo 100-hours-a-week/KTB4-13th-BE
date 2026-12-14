@@ -30,7 +30,10 @@ import com.book.core.payment.domain.PgOperation;
 import com.book.core.point.application.usecase.GetPointBalanceUseCase;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -65,11 +68,14 @@ public class PaymentService {
             return existing.get();
         }
         final Order order = getPaymentOrderUseCase.execute(command.userId(), command.orderKey());
-        final Set<Long> couponIds = getCouponTargetsUseCase.execute(order.items().stream().map(OrderItem::productId).toList());
+        final Map<Long, Set<Long>> couponTargetProductIds = couponTargetProductIds(order);
         final List<PaymentCoupon> ownedCoupons =
-            findOwnedCouponsForCheckoutUseCase.execute(command.userId(), couponIds, LocalDateTime.now()).stream()
-                .map((final OwnedCouponResult item) -> new PaymentCoupon(item.id(), item.coupon().type(), item.coupon().discount(),
-                    item.coupon().minOrderAmount()))
+            findOwnedCouponsForCheckoutUseCase.execute(command.userId(), couponTargetProductIds.keySet(), LocalDateTime.now()).stream()
+                .map((final OwnedCouponResult item) -> {
+                    final Set<Long> targetProductIds = couponTargetProductIds.get(item.coupon().id());
+                    return new PaymentCoupon(item.id(), item.coupon().type(), item.coupon().discount(), item.coupon().minOrderAmount(),
+                        item.coupon().maxDiscountAmount(), order.couponTargetAmount(targetProductIds), targetProductIds);
+                })
                 .toList();
         final BigDecimal pointBalance = getPointBalanceUseCase.execute(command.userId());
         final PaymentDiscount paymentDiscount =
@@ -141,5 +147,15 @@ public class PaymentService {
             log.error("[PAYMENT] 결제 결과 기록에 실패했습니다. 운영 확인이 필요합니다.");
             original.addSuppressed(recordingFailure);
         }
+    }
+
+    private Map<Long, Set<Long>> couponTargetProductIds(final Order order) {
+        final Map<Long, Set<Long>> targetProductIds = new HashMap<>();
+        for (final OrderItem item : order.items()) {
+            for (final Long couponId : getCouponTargetsUseCase.execute(List.of(item.productId()))) {
+                targetProductIds.computeIfAbsent(couponId, (final Long ignored) -> new HashSet<>()).add(item.productId());
+            }
+        }
+        return targetProductIds;
     }
 }

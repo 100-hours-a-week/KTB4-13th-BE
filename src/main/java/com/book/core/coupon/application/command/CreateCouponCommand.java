@@ -5,5 +5,5 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 public record CreateCouponCommand(String name, CouponType type, BigDecimal discount, long maxUseCount, BigDecimal minOrderAmount,
-    int totalQuantity, LocalDateTime startsAt, LocalDateTime expiredAt) {
+    BigDecimal maxDiscountAmount, int totalQuantity, LocalDateTime startsAt, LocalDateTime expiredAt) {
 }

@@ -2,15 +2,23 @@ package com.book.core.cart.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.book.domain.Book;
 import com.book.core.cart.application.command.AddCartItemCommand;
+import com.book.core.cart.application.port.CartAddRequestRepositoryPort;
 import com.book.core.cart.application.port.CartItemRepositoryPort;
 import com.book.core.cart.application.port.CartRepositoryPort;
 import com.book.core.cart.application.usecase.AddCartItemUseCase;
 import com.book.core.cart.domain.Cart;
+import com.book.core.cart.domain.CartAddRequest;
 import com.book.core.cart.domain.CartItem;
 import com.book.core.product.application.command.ProductListCursor;
 import com.book.core.product.application.command.ProductListSort;
@@ -20,18 +28,23 @@ import com.book.core.product.application.usecase.GetProductDetailUseCase;
 import com.book.core.product.domain.Product;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class CartAddUseCaseTest {
     private final FakeCartRepository cartRepository = new FakeCartRepository();
     private final FakeCartItemRepository cartItemRepository = new FakeCartItemRepository();
+    private final CartAddRequestRepositoryPort cartAddRequestRepository = mock();
     private final FakeProductRepository productRepository = new FakeProductRepository();
     private final AddCartItemUseCase useCase =
-        new AddCartItemUseCase(cartRepository, cartItemRepository, new GetProductDetailUseCase(productRepository));
+        new AddCartItemUseCase(cartRepository, cartItemRepository, cartAddRequestRepository,
+            new GetProductDetailUseCase(productRepository));
 
     @Test
     void 장바구니가_없으면_찾을_수_없다는_오류를_반환한다() {
@@ -170,6 +183,49 @@ class CartAddUseCaseTest {
 
         assertThat(item.quantity()).isEqualTo(2);
         assertThat(item.isDeleted()).isTrue();
+    }
+
+    @Test
+    void 키가_없으면_요청_기록을_확인하지_않는다() {
+        cartRepository.cart = new Cart(1L, 1L);
+
+        useCase.execute(new AddCartItemCommand(1L, 20L, 2));
+
+        verifyNoInteractions(cartAddRequestRepository);
+    }
+
+    @Test
+    void 이미_처리한_키와_같은_입력이면_재고와_한도를_확인하지_않고_성공한다() {
+        final CartItem item = CartItem.from(1L, 20L, 2);
+        cartRepository.cart = new Cart(1L, 1L);
+        cartItemRepository.item = Optional.of(item);
+        cartItemRepository.activeItemCount = 30;
+        productRepository.product = null;
+        givenProcessedRequest();
+
+        useCase.execute(new AddCartItemCommand(1L, 20L, 2, "key"));
+
+        assertThat(item.quantity()).isEqualTo(2);
+        assertThat(cartItemRepository.savedItem).isNull();
+        verify(cartAddRequestRepository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"21, 2", "20, 3"})
+    void 이미_처리한_키에_다른_상품이나_수량을_보내면_거부한다(final long productId, final int quantity) {
+        cartRepository.cart = new Cart(1L, 1L);
+        givenProcessedRequest();
+
+        assertThatThrownBy(() -> useCase.execute(new AddCartItemCommand(1L, productId, quantity, "key")))
+            .isInstanceOfSatisfying(CoreException.class,
+                (final CoreException exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));
+
+        assertThat(cartItemRepository.savedItem).isNull();
+    }
+
+    private void givenProcessedRequest() {
+        when(cartAddRequestRepository.findByCartIdAndRequestKey(1L, "key"))
+            .thenReturn(Optional.of(new CartAddRequest(1L, "key", 20L, 2, LocalDateTime.now())));
     }
 
     private static Product product(final int stockQuantity) {

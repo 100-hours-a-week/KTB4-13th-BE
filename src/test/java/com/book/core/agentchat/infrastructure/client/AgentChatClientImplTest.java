@@ -103,8 +103,9 @@ class AgentChatClientImplTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void 상품_ID와_쿠폰과_포인트를_보내고_목록_밖_ISBN_담기와_주문_이동을_받는다(final boolean stream) {
-        final CouponResult coupon = new CouponResult(3L, "10% 할인", CouponType.PERCENT_RATE, new BigDecimal("0.10"), new BigDecimal("30000"),
-            LocalDateTime.parse("2026-11-30T23:59:59"));
+        final CouponResult coupon =
+            new CouponResult(3L, "10% 할인", CouponType.PERCENT_RATE, new BigDecimal("0.10"), new BigDecimal("30000"), null,
+                LocalDateTime.parse("2026-11-30T23:59:59"));
         final AgentChatContext withBenefits = new AgentChatContext(context.products(), context.cards(),
             List.of(new OwnedCouponResult(7L, 7L, OwnedCouponStatus.ISSUED, 1, 0, coupon)), new BigDecimal("5000.00"));
         final String reply = """

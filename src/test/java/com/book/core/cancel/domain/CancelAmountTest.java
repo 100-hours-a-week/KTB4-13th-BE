@@ -36,6 +36,20 @@ class CancelAmountTest {
         assertAmounts(amount(10000, 45000, 0, 35000, 0, 10000, 35000), 10000, 0, 0, false);
     }
 
+    @Test
+    void 비대상_상품_취소는_쿠폰을_깨뜨리지_않고_전액을_결제금과_포인트로_환불한다() {
+        final CancelAmount amount = new CancelAmount(BigDecimal.valueOf(90000), BigDecimal.valueOf(10000), false,
+            BigDecimal.valueOf(99000), BigDecimal.ZERO, BigDecimal.valueOf(1000), BigDecimal.valueOf(10000));
+        assertAmounts(amount, 90000, 0, 0, false);
+    }
+
+    @Test
+    void 대상_상품_취소는_남은_대상_금액으로_쿠폰_깨짐을_판단한다() {
+        final CancelAmount amount = new CancelAmount(BigDecimal.valueOf(10000), BigDecimal.valueOf(10000), true,
+            BigDecimal.valueOf(99000), BigDecimal.ZERO, BigDecimal.valueOf(1000), BigDecimal.valueOf(5000));
+        assertAmounts(amount, 9000, 0, 1000, true);
+    }
+
     private static CancelAmount amount(
         final long cancel,
         final long order,
@@ -45,8 +59,8 @@ class CancelAmountTest {
         final long coupon,
         final long min
     ) {
-        return new CancelAmount(BigDecimal.valueOf(cancel), BigDecimal.valueOf(order), BigDecimal.valueOf(canceled),
-            BigDecimal.valueOf(paid), BigDecimal.valueOf(point), BigDecimal.valueOf(coupon), BigDecimal.valueOf(min));
+        return new CancelAmount(BigDecimal.valueOf(cancel), BigDecimal.valueOf(order - canceled), true, BigDecimal.valueOf(paid),
+            BigDecimal.valueOf(point), BigDecimal.valueOf(coupon), BigDecimal.valueOf(min));
     }
 
     private static void assertAmounts(

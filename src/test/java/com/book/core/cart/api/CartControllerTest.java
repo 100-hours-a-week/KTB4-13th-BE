@@ -77,6 +77,28 @@ class CartControllerTest {
     }
 
     @Test
+    void 상품_추가는_요청_키를_Command로_전달한다() throws Exception {
+        authenticateAs(42L);
+
+        mvc.perform(post("/api/v1/cart/items").header("Idempotency-Key", "add_Key-1").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"productId\":20,\"quantity\":3}")).andExpect(status().isOk());
+
+        verify(cartService).addCartItem(new AddCartItemCommand(42L, 20L, 3, "add_Key-1"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "한글", "a b",
+        "12345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901"})
+    void 잘못된_요청_키는_400을_응답하고_Service를_호출하지_않는다(final String requestKey) throws Exception {
+        authenticateAs(42L);
+
+        mvc.perform(post("/api/v1/cart/items").header("Idempotency-Key", requestKey).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"productId\":20,\"quantity\":3}")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("E400"));
+
+        verifyNoInteractions(cartService);
+    }
+
+    @Test
     void 상품_추가_시_재고가_부족하면_400과_재고_부족_오류_코드를_응답한다() throws Exception {
         authenticateAs(42L);
         doThrow(new CoreException(ErrorCode.INSUFFICIENT_PRODUCT_STOCK)).when(cartService).addCartItem(new AddCartItemCommand(42L, 20L, 3));

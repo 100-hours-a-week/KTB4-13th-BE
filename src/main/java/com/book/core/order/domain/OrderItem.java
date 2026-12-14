@@ -64,6 +64,10 @@ public class OrderItem extends BaseTimeEntity {
     @Column(name = "canceled_quantity", nullable = false)
     private long canceledQuantity = 0L;
 
+    /** 결제 시점의 쿠폰 대상 여부. 이 값을 기록하기 전에 결제한 주문상품은 null이다. */
+    @Column(name = "coupon_target")
+    private Boolean couponTarget;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private OrderItemStatus status;
@@ -97,6 +101,14 @@ public class OrderItem extends BaseTimeEntity {
 
     public static boolean isQuantityInRange(final int quantity) {
         return quantity >= MIN_QUANTITY && quantity <= MAX_QUANTITY;
+    }
+
+    void markCouponTarget(final boolean couponTarget) {
+        this.couponTarget = couponTarget;
+    }
+
+    BigDecimal remainingAmount() {
+        return unitPrice.multiply(BigDecimal.valueOf(cancellableQuantity()));
     }
 
     void paid() {

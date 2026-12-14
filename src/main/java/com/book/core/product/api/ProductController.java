@@ -1,11 +1,15 @@
 package com.book.core.product.api;
 
+import com.book.common.config.security.UserId;
 import com.book.common.response.ApiResponse;
 import com.book.core.product.api.converter.ProductCommandConverter;
 import com.book.core.product.api.converter.ProductResultConverter;
+import com.book.core.product.api.response.ProductCouponPriceResponse;
 import com.book.core.product.api.response.ProductDetailResponse;
 import com.book.core.product.api.response.ProductListResponse;
 import com.book.core.product.api.spec.ProductControllerSpec;
+import com.book.core.product.application.command.GetProductCouponPriceCommand;
+import com.book.core.product.application.result.ProductCouponPriceResult;
 import com.book.core.product.application.service.ProductService;
 import jakarta.validation.constraints.Positive;
 import java.time.LocalDate;
@@ -34,6 +38,18 @@ class ProductController implements ProductControllerSpec {
         final var command = commandConverter.toGetProductDetailCommand(productId);
         final var result = productService.getProductDetail(command);
         final var response = resultConverter.toGetProductDetailResponse(result);
+        return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    @Override
+    @GetMapping("/products/{productId}/coupon-price")
+    public ResponseEntity<ApiResponse<ProductCouponPriceResponse>> getCouponPrice(
+        @UserId(required = false) final Long userId,
+        @Positive @PathVariable("productId") final Long productId
+    ) {
+        final GetProductCouponPriceCommand command = commandConverter.toGetProductCouponPriceCommand(productId, userId);
+        final ProductCouponPriceResult result = productService.getCouponPrice(command);
+        final ProductCouponPriceResponse response = resultConverter.toCouponPriceResponse(result);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 

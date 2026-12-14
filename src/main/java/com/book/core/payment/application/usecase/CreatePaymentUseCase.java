@@ -4,6 +4,7 @@ import com.book.common.annotation.UseCase;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.order.application.usecase.LockPaymentOrderUseCase;
+import com.book.core.order.application.usecase.MarkOrderCouponTargetsUseCase;
 import com.book.core.order.domain.Order;
 import com.book.core.order.domain.OrderStatus;
 import com.book.core.payment.application.port.PaymentAttemptRepositoryPort;
@@ -28,6 +29,7 @@ public class CreatePaymentUseCase {
     private final PaymentRepositoryPort payments;
     private final PaymentAttemptRepositoryPort attempts;
     private final LockPaymentOrderUseCase lockOrder;
+    private final MarkOrderCouponTargetsUseCase markCouponTargets;
     private final ReservePaymentPointsUseCase reservePoints;
     private final PgOperationRepositoryPort operations;
 
@@ -55,6 +57,7 @@ public class CreatePaymentUseCase {
         if (existing.isPresent()) {
             return existing.get();
         }
+        markCouponTargets.execute(locked.key(), discount.couponTargetProductIds());
         final Optional<Payment> previous = payments.findByOrderId(locked.id());
         final Payment payment;
         if (previous.isPresent()) {
@@ -62,7 +65,7 @@ public class CreatePaymentUseCase {
             payment.prepareRetry(payerUserId, discount);
         } else {
             payment = payments.save(new Payment(locked.userId(), locked.id(), locked.totalPrice(), discount.useOwnedCouponId(),
-                discount.couponDiscountAmount(locked.totalPrice()), discount.usePoint(), payerUserId,
+                discount.couponDiscountAmount(), discount.usePoint(), payerUserId,
                 discount.paidAmount(locked.totalPrice()), PaymentState.READY));
         }
         final String pgOrderId = "payment_" + UUID.randomUUID().toString().replace("-", "");

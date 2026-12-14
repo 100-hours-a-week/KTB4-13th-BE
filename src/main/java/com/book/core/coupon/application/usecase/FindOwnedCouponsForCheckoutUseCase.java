@@ -28,7 +28,7 @@ public class FindOwnedCouponsForCheckoutUseCase {
         if (couponIds.isEmpty()) {
             return List.of();
         }
-        return toResults(ownedCouponRepository.findOwnedCouponIds(userId, couponIds, now));
+        return toResults(ownedCouponRepository.findUsableByCouponIds(userId, couponIds, now));
     }
 
     @Transactional(readOnly = true)

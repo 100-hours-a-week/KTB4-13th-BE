@@ -15,7 +15,7 @@ public interface OwnedCouponRepositoryPort {
 
     Optional<OwnedCoupon> findById(final Long ownedCouponId);
 
-    List<OwnedCoupon> findOwnedCouponIds(final Long userId, final Collection<Long> couponIds, final LocalDateTime expiredAtAfter);
+    List<OwnedCoupon> findUsableByCouponIds(final Long userId, final Collection<Long> couponIds, final LocalDateTime expiredAtAfter);
 
     List<OwnedCoupon> findUsable(final Long userId, final LocalDateTime now);
 

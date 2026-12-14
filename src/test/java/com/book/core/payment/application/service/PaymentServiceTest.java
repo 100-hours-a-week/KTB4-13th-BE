@@ -89,7 +89,7 @@ class PaymentServiceTest {
         order.addItem(100L, "대상 상품", "thumbnail", "author", BigDecimal.valueOf(10000), BigDecimal.valueOf(10000), 1);
         order.addItem(200L, "비대상 상품", "thumbnail", "author", BigDecimal.valueOf(90000), BigDecimal.valueOf(90000), 1);
         final CouponResult coupon =
-            new CouponResult(10L, "10% 쿠폰", CouponType.PERCENT_RATE, new BigDecimal("0.10"), BigDecimal.ZERO, LocalDateTime.MAX);
+            new CouponResult(10L, "10% 쿠폰", CouponType.PERCENT_RATE, new BigDecimal("0.10"), BigDecimal.ZERO, null, LocalDateTime.MAX);
         when(create.findExisting(eq("order"), eq(1L), any(), any())).thenReturn(Optional.empty());
         when(orders.execute(1L, "order")).thenReturn(order);
         when(targets.execute(List.of(100L))).thenReturn(Set.of(10L));

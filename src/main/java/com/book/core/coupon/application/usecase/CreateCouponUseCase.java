@@ -18,7 +18,7 @@ public class CreateCouponUseCase {
     @Transactional
     public CouponResult execute(final CreateCouponCommand command) {
         final Coupon coupon = new Coupon(command.name(), command.type(), command.discount(), command.maxUseCount(),
-            command.minOrderAmount(), command.expiredAt(), command.totalQuantity(), command.startsAt());
+            command.minOrderAmount(), command.maxDiscountAmount(), command.expiredAt(), command.totalQuantity(), command.startsAt());
         final Coupon savedCoupon = couponRepository.save(coupon);
 
         couponStockPort.initialize(savedCoupon.id(), savedCoupon.totalQuantity());

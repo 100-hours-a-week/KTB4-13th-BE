@@ -51,7 +51,7 @@ class GetBestCouponUseCaseTest {
                 new CouponIssuePolicy(loaded.startsAt(), loaded.expiredAt(), loaded.maxUseCount(), soldOutCouponIds.contains(couponId));
             return new CouponIssueState(policy, Stock.UNKNOWN);
         });
-        when(ownedCouponRepository.findOwnedCouponIds(eq(USER_ID), any(), eq(now))).thenReturn(List.of());
+        when(ownedCouponRepository.findUsableByCouponIds(eq(USER_ID), any(), eq(now))).thenReturn(List.of());
     }
 
     @Test
@@ -110,6 +110,27 @@ class GetBestCouponUseCaseTest {
     }
 
     @Test
+    void 재고가_복구되면_캐시가_품절이어도_DB에서_발급_가능한_쿠폰을_고른다() {
+        final Coupon available = fixed(1L, "3000");
+        coupons(available);
+        final CouponIssuePolicy stale = new CouponIssuePolicy(available.startsAt(), available.expiredAt(), 1L, true);
+        doReturn(new CouponIssueState(stale, Stock.AVAILABLE)).when(couponCacheRepository).getOrLoad(eq(1L), any());
+
+        assertThat(useCase.execute(USER_ID, Set.of(1L), SALE_PRICE, now)).map(BestCouponResult::couponId).contains(1L);
+    }
+
+    @Test
+    void 재고_신호가_가용이어도_DB에서_품절이면_쿠폰을_제외한다() {
+        final Coupon soldOut = new Coupon(1L, "쿠폰1", CouponType.FIXED_AMOUNT, new BigDecimal("3000"), 1L, BigDecimal.ZERO, null,
+            now.plusDays(7), 1, 1, now.minusDays(1));
+        coupons(soldOut);
+        doReturn(new CouponIssueState(CouponIssuePolicy.from(soldOut), Stock.AVAILABLE)).when(couponCacheRepository).getOrLoad(eq(1L),
+            any());
+
+        assertThat(useCase.execute(USER_ID, Set.of(1L), SALE_PRICE, now)).isEmpty();
+    }
+
+    @Test
     void 발급_정책_캐시를_읽지_못하면_DB_정책으로_판단해_응답한다() {
         coupons(fixed(1L, "1000"));
         doThrow(new IllegalStateException("redis down")).when(couponCacheRepository).getOrLoad(eq(1L), any());
@@ -125,15 +146,34 @@ class GetBestCouponUseCaseTest {
     }
 
     @Test
-    void 할인액이_판매가보다_큰_쿠폰은_뺀다() {
-        coupons(fixed(1L, "20000"), fixed(2L, "1000"));
+    void 판매가를_초과하는_할인액은_판매가까지만_적용한다() {
+        coupons(fixed(1L, "15000"), fixed(2L, "1000"));
+        owned(1L);
 
-        assertThat(useCase.execute(USER_ID, Set.of(1L, 2L), SALE_PRICE, now)).map(BestCouponResult::couponId).contains(2L);
+        assertThat(useCase.execute(USER_ID, Set.of(1L, 2L), new BigDecimal("10000"), now))
+            .hasValueSatisfying((final BestCouponResult best) -> {
+                assertThat(best.couponId()).isEqualTo(1L);
+                assertThat(best.discountAmount()).isEqualByComparingTo("10000");
+            });
     }
 
     @Test
-    void 할인액이_같으면_보유_쿠폰을_먼저_고른다() {
-        coupons(fixed(1L, "1000"), fixed(2L, "1000"));
+    void 최대_할인_금액을_적용한_할인액으로_쿠폰을_비교한다() {
+        final Coupon capped = new Coupon(2L, "쿠폰2", CouponType.PERCENT_RATE, new BigDecimal("0.10"), 1L, BigDecimal.ZERO,
+            new BigDecimal("1000"), now.plusDays(7), 100, 0, now.minusDays(1));
+        coupons(fixed(1L, "1500"), capped);
+
+        assertThat(useCase.execute(USER_ID, Set.of(1L, 2L), SALE_PRICE, now)).hasValueSatisfying((final BestCouponResult best) -> {
+            assertThat(best.couponId()).isEqualTo(1L);
+            assertThat(best.discountAmount()).isEqualByComparingTo("1500");
+        });
+        assertThat(useCase.execute(USER_ID, Set.of(2L), SALE_PRICE, now)).map(BestCouponResult::discountAmount)
+            .hasValueSatisfying((final BigDecimal amount) -> assertThat(amount).isEqualByComparingTo("1000"));
+    }
+
+    @Test
+    void 할인_상한_적용_후_할인액이_같으면_보유_쿠폰을_먼저_고른다() {
+        coupons(fixed(1L, "20000"), fixed(2L, "18000"));
         owned(2L);
 
         assertThat(useCase.execute(USER_ID, Set.of(1L, 2L), SALE_PRICE, now)).map(BestCouponResult::couponId).contains(2L);
@@ -169,7 +209,7 @@ class GetBestCouponUseCaseTest {
 
     private void owned(final Long couponId) {
         final OwnedCoupon ownedCoupon = ownedCoupon(couponId);
-        when(ownedCouponRepository.findOwnedCouponIds(eq(USER_ID), any(), eq(now))).thenReturn(List.of(ownedCoupon));
+        when(ownedCouponRepository.findUsableByCouponIds(eq(USER_ID), any(), eq(now))).thenReturn(List.of(ownedCoupon));
         when(ownedCouponRepository.existsByUserIdAndCouponId(USER_ID, couponId)).thenReturn(true);
     }
 
@@ -193,6 +233,7 @@ class GetBestCouponUseCaseTest {
         final LocalDateTime startsAt,
         final LocalDateTime expiredAt
     ) {
-        return new Coupon(id, "쿠폰" + id, type, new BigDecimal(discount), 1L, new BigDecimal(minOrderAmount), expiredAt, 100, 0, startsAt);
+        return new Coupon(id, "쿠폰" + id, type, new BigDecimal(discount), 1L, new BigDecimal(minOrderAmount), null, expiredAt, 100, 0,
+            startsAt);
     }
 }

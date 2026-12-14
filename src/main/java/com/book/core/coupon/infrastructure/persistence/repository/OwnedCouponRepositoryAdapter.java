@@ -36,7 +36,11 @@ public class OwnedCouponRepositoryAdapter implements OwnedCouponRepositoryPort {
     }
 
     @Override
-    public List<OwnedCoupon> findOwnedCouponIds(final Long userId, final Collection<Long> couponIds, final LocalDateTime expiredAtAfter) {
+    public List<OwnedCoupon> findUsableByCouponIds(
+        final Long userId,
+        final Collection<Long> couponIds,
+        final LocalDateTime expiredAtAfter
+    ) {
         return queryRepository.findUsable(userId, couponIds, expiredAtAfter);
     }
 

@@ -26,10 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
 @UseCase
 @RequiredArgsConstructor
 public class GetBestCouponUseCase {
-    private static final Comparator<Candidate> PREFERENCE = Comparator.comparing(Candidate::discountAmount).reversed()
-        .thenComparing(Candidate::owned, Comparator.reverseOrder())
-        .thenComparing((final Candidate candidate) -> candidate.coupon().expiredAt())
-        .thenComparing((final Candidate candidate) -> candidate.coupon().id());
+    private static final Comparator<CouponPriceCandidate> PREFERENCE = Comparator.comparing(CouponPriceCandidate::discountAmount).reversed()
+        .thenComparing(CouponPriceCandidate::owned, Comparator.reverseOrder())
+        .thenComparing((final CouponPriceCandidate candidate) -> candidate.coupon().expiredAt())
+        .thenComparing((final CouponPriceCandidate candidate) -> candidate.coupon().id());
 
     private final CouponRepositoryPort couponRepository;
     private final OwnedCouponRepositoryPort ownedCouponRepository;
@@ -45,20 +45,27 @@ public class GetBestCouponUseCase {
         if (couponIds.isEmpty()) {
             return Optional.empty();
         }
-        final Set<Long> usableCouponIds = userId == null ? Set.of()
-            : couponIdsOf(ownedCouponRepository.findOwnedCouponIds(userId, couponIds, now));
+        final Set<Long> usableCouponIds;
+        if (userId == null) {
+            usableCouponIds = Set.of();
+        } else {
+            usableCouponIds = couponIdsOf(ownedCouponRepository.findUsableByCouponIds(userId, couponIds, now));
+        }
         return couponRepository.findActiveByIds(couponIds).stream()
             .filter((final Coupon coupon) -> usableCouponIds.contains(coupon.id()) || isReceivable(userId, coupon, now))
             .filter((final Coupon coupon) -> salePrice.compareTo(coupon.minOrderAmount()) >= 0)
-            .filter((final Coupon coupon) -> coupon.discountAmount(salePrice).compareTo(salePrice) <= 0)
-            .map((final Coupon coupon) -> new Candidate(coupon, coupon.discountAmount(salePrice), usableCouponIds.contains(coupon.id())))
-            .min(PREFERENCE).map(Candidate::toResult);
+            .map((final Coupon coupon) -> new CouponPriceCandidate(coupon, coupon.discountAmount(salePrice),
+                usableCouponIds.contains(coupon.id())))
+            .min(PREFERENCE).map(CouponPriceCandidate::toResult);
     }
 
     private boolean isReceivable(final Long userId, final Coupon coupon, final LocalDateTime now) {
         final CouponIssueState state = issueState(coupon);
         final CouponIssuePolicy policy = state.policy();
-        if (!policy.isIssuableAt(now) || policy.soldOut() || state.stock() == Stock.EXHAUSTED) {
+        if (!policy.isIssuableAt(now) || state.stock() == Stock.EXHAUSTED) {
+            return false;
+        }
+        if (policy.soldOut() && (state.stock() != Stock.AVAILABLE || !coupon.isIssuableAt(now) || coupon.isSoldOut())) {
             return false;
         }
         // 발급 API와 같은 기준으로, 삭제된 보유 기록까지 이미 받은 쿠폰으로 본다.
@@ -79,9 +86,4 @@ public class GetBestCouponUseCase {
         return ownedCoupons.stream().map(OwnedCoupon::couponId).collect(Collectors.toSet());
     }
 
-    private record Candidate(Coupon coupon, BigDecimal discountAmount, boolean owned) {
-        BestCouponResult toResult() {
-            return new BestCouponResult(coupon.id(), coupon.name(), discountAmount, owned);
-        }
-    }
 }

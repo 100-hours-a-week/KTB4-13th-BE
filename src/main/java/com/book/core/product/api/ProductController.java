@@ -10,6 +10,8 @@ import com.book.core.product.api.response.ProductDetailWithoutStockResponse;
 import com.book.core.product.api.response.ProductListResponse;
 import com.book.core.product.api.response.ProductStockResponse;
 import com.book.core.product.api.spec.ProductControllerSpec;
+import com.book.core.product.application.command.GetProductCouponPriceCommand;
+import com.book.core.product.application.result.ProductCouponPriceResult;
 import com.book.core.product.application.service.ProductService;
 import jakarta.validation.constraints.Positive;
 import java.time.LocalDate;
@@ -66,9 +68,9 @@ class ProductController implements ProductControllerSpec {
         @UserId(required = false) final Long userId,
         @Positive @PathVariable("productId") final Long productId
     ) {
-        final var command = commandConverter.toGetProductCouponPriceCommand(productId, userId);
-        final var result = productService.getCouponPrice(command);
-        final var response = resultConverter.toCouponPriceResponse(result);
+        final GetProductCouponPriceCommand command = commandConverter.toGetProductCouponPriceCommand(productId, userId);
+        final ProductCouponPriceResult result = productService.getCouponPrice(command);
+        final ProductCouponPriceResponse response = resultConverter.toCouponPriceResponse(result);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 

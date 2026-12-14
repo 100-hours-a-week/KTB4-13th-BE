@@ -22,6 +22,8 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -147,6 +149,26 @@ public class Order extends BaseTimeEntity {
         items.forEach(OrderItem::cancel);
         status = OrderStatus.CANCELED;
         canceledAt = LocalDateTime.now();
+    }
+
+    /** 결제에 사용한 쿠폰의 대상 상품을 주문상품별로 기록한다. 쿠폰을 사용하지 않으면 모든 주문상품이 비대상이다. */
+    public void markCouponTargets(final Set<Long> couponTargetProductIds) {
+        items.forEach((final OrderItem item) -> item.markCouponTarget(couponTargetProductIds.contains(item.productId())));
+    }
+
+    /** 주어진 쿠폰 대상 상품에 해당하는 주문상품 금액(주문 시점 단가 × 수량) 합계를 반환한다. */
+    public BigDecimal couponTargetAmount(final Set<Long> couponTargetProductIds) {
+        return items.stream().filter((final OrderItem item) -> couponTargetProductIds.contains(item.productId()))
+            .map(OrderItem::totalPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** 결제 시점 쿠폰 대상 주문상품의 남은 금액 합계를 반환한다. 대상 여부를 기록하지 않은 이전 주문이면 비어 있다. */
+    public Optional<BigDecimal> remainingCouponTargetAmount() {
+        if (items.stream().anyMatch((final OrderItem item) -> item.couponTarget() == null)) {
+            return Optional.empty();
+        }
+        return Optional.of(items.stream().filter(OrderItem::couponTarget).map(OrderItem::remainingAmount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add));
     }
 
     public List<OrderItem> items() {

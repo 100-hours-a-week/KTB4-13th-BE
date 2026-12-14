@@ -43,7 +43,7 @@ public class EarnPointUseCase {
             final BigDecimal storedBefore = balanceBefore.setScale(0, RoundingMode.HALF_UP);
             final BigDecimal storedAfter = balance.balance().setScale(0, RoundingMode.HALF_UP);
             final BigDecimal newlyAvailable = storedAfter.subtract(storedBefore).max(BigDecimal.ZERO).min(storedAfter.max(BigDecimal.ZERO));
-            settleRecoveries.execute(balance, newlyAvailable, type == null ? null : type.name(), referenceId);
+            settleRecoveries.execute(balance, newlyAvailable, type.name(), referenceId);
         }
         log.atInfo().addKeyValue("referenceId", referenceId).log("[POINT] 포인트 적립 처리를 마쳤습니다. type={}, referenceId={}", type, referenceId);
     }

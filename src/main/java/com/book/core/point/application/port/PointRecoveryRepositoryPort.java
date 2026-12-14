@@ -7,11 +7,11 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PointRecoveryRepositoryPort {
-    Optional<PointRecovery> findBySource(PointType sourceType, Long sourceReferenceId);
+    Optional<PointRecovery> findBySource(final PointType sourceType, final Long sourceReferenceId);
 
-    List<PointRecovery> findOutstandingByUserId(Long userId);
+    List<PointRecovery> findOutstandingByUserId(final Long userId);
 
-    void save(PointRecovery recovery);
+    void save(final PointRecovery recovery);
 
-    void saveSettlement(PointRecoverySettlement settlement);
+    void saveSettlement(final PointRecoverySettlement settlement);
 }

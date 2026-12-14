@@ -11,6 +11,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @UseCase
 @RequiredArgsConstructor
@@ -18,6 +20,7 @@ public class SettlePointRecoveriesUseCase {
     private final PointRecoveryRepositoryPort recoveries;
     private final PointHistoryRepositoryPort histories;
 
+    @Transactional(propagation = Propagation.MANDATORY)
     public void execute(
         final PointBalance balance,
         final BigDecimal availableAmount,

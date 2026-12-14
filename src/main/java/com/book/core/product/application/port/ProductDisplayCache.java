@@ -9,6 +9,8 @@ public interface ProductDisplayCache {
 
     int getStock(Long productId, IntSupplier loader);
 
+    void invalidateStock(Long productId);
+
     void beginInvalidation(Long productId, String token);
 
     void finishInvalidation(Long productId, String token);

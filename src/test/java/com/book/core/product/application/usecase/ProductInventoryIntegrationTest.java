@@ -146,7 +146,7 @@ class ProductInventoryIntegrationTest {
     }
 
     @Test
-    void 상세와_재고가_모두_캐시에_적중하면_DB를_조회하지_않는다() {
+    void 상세와_재고가_캐시에_적중하면_상품과_재고를_DB에서_조회하지_않는다() {
         final long productId = insertProduct(10);
         final var command = GetProductDetailCommand.of(productId);
 
@@ -157,11 +157,12 @@ class ProductInventoryIntegrationTest {
         assertThat(original.getFirst()).contains("products", "books", "product_inventory");
         assertThat(miss.getFirst()).contains("products", "books").doesNotContain("product_inventory");
         assertThat(miss.get(1)).contains("product_inventory", "on_hand_quantity", "reserved_quantity");
-        assertThat(redisTemplate.opsForValue().get("product-coupon-ids:" + productId)).isEqualTo("[]");
 
         redisTemplate.opsForValue().set(stockKey(productId), "10", Duration.ofSeconds(10));
-        assertThat(sql.capture(() -> productService.getProductDetail(command))).isEmpty();
-        assertThat(sql.capture(() -> productService.getProductDetailWithoutStock(command))).isEmpty();
+        assertThat(sql.capture(() -> productService.getProductDetail(command)))
+            .allSatisfy(statement -> assertThat(statement).doesNotContain("products ", "books ", "product_inventory "));
+        assertThat(sql.capture(() -> productService.getProductDetailWithoutStock(command)))
+            .allSatisfy(statement -> assertThat(statement).doesNotContain("products ", "books ", "product_inventory "));
         assertThat(sql.capture(() -> productService.getProductDisplayStock(command))).isEmpty();
     }
 

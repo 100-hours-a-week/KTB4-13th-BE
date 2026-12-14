@@ -11,7 +11,9 @@ import com.book.core.product.api.response.ProductListResponse;
 import com.book.core.product.api.response.ProductStockResponse;
 import com.book.core.product.api.spec.ProductControllerSpec;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
+import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.result.ProductCouponPriceResult;
+import com.book.core.product.application.result.ProductDetailWithoutStock;
 import com.book.core.product.application.service.ProductService;
 import jakarta.validation.constraints.Positive;
 import java.time.LocalDate;
@@ -47,9 +49,9 @@ class ProductController implements ProductControllerSpec {
     public ResponseEntity<ApiResponse<ProductDetailWithoutStockResponse>> getProductDetailWithoutStock(
         @Positive @PathVariable("productId") final Long productId
     ) {
-        final var command = commandConverter.toGetProductDetailCommand(productId);
-        return ResponseEntity
-            .ok(ApiResponse.ok(ProductDetailWithoutStockResponse.from(productService.getProductDetailWithoutStock(command))));
+        final GetProductDetailCommand command = commandConverter.toGetProductDetailCommand(productId);
+        final ProductDetailWithoutStock result = productService.getProductDetailWithoutStock(command);
+        return ResponseEntity.ok(ApiResponse.ok(resultConverter.toProductDetailWithoutStockResponse(result)));
     }
 
     @Override
@@ -57,8 +59,8 @@ class ProductController implements ProductControllerSpec {
     public ResponseEntity<ApiResponse<ProductStockResponse>> getProductDisplayStock(
         @Positive @PathVariable("productId") final Long productId
     ) {
-        final var command = commandConverter.toGetProductDetailCommand(productId);
-        final var response = new ProductStockResponse(productId, productService.getProductDisplayStock(command));
+        final GetProductDetailCommand command = commandConverter.toGetProductDetailCommand(productId);
+        final ProductStockResponse response = new ProductStockResponse(productId, productService.getProductDisplayStock(command));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(response));
     }
 

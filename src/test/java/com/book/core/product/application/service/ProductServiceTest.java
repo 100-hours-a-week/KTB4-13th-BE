@@ -29,7 +29,9 @@ import com.book.core.product.application.command.ProductListCursor;
 import com.book.core.product.application.command.ProductListSort;
 import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.GetProductsResult;
+import com.book.core.product.application.usecase.GetProductDetailForDisplayUseCase;
 import com.book.core.product.application.usecase.GetProductDetailUseCase;
+import com.book.core.product.application.usecase.GetProductDisplayStockUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.CreateProductRestockUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
@@ -51,7 +53,8 @@ class ProductServiceTest {
     private final ProductService productService = new ProductService(useCase, getProductsUseCase, refreshProductPopularitySnapshotUseCase,
         couponTargetReader, couponReader, bestCouponReader, mock(GetRestockCandidatesUseCase.class),
         mock(CreateProductRestockUseCase.class),
-        mock(GetReceivableRestocksUseCase.class), mock(ReceiveProductRestockUseCase.class));
+        mock(GetReceivableRestocksUseCase.class), mock(ReceiveProductRestockUseCase.class),
+        mock(GetProductDetailForDisplayUseCase.class), mock(GetProductDisplayStockUseCase.class));
 
     @Test
     void 상품_상세에_관련_활성_쿠폰_ID만_연결한다() {

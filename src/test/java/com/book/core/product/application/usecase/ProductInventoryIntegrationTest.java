@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
+import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
+import com.book.core.product.application.service.ProductService;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +41,8 @@ class ProductInventoryIntegrationTest {
     @ServiceConnection
     static final MySQLContainer mysql = new MySQLContainer("mysql:8.4.8");
     @Autowired
+    private ProductService products;
+    @Autowired
     private ReserveProductInventoryUseCase reserve;
     @Autowired
     private ReleaseProductInventoryUseCase release;
@@ -48,6 +52,28 @@ class ProductInventoryIntegrationTest {
     private RestoreProductInventoryUseCase restore;
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Test
+    void 분리한_상세와_재고는_기존_가용_수량과_상품_활성_조건을_유지한다() {
+        final long productId = NEXT_ID.incrementAndGet();
+        insertBookAndProduct(productId);
+        final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
+
+        assertThat(products.getProductDetailWithoutStock(command).detail().productId()).isEqualTo(productId);
+        assertThat(products.getProductDisplayStock(command)).isEqualTo(20);
+        reserve.execute(quantities(productId, 3));
+        assertThat(products.getProductDisplayStock(command)).isEqualTo(17);
+        assertThat(products.getProductDetail(command).stockQuantity()).isEqualTo(17);
+
+        jdbc.update("UPDATE products SET deleted_at = NOW(6) WHERE id = ?", productId);
+        assertError(() -> products.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+        assertError(() -> products.getProductDisplayStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+
+        jdbc.update("UPDATE products SET deleted_at = NULL WHERE id = ?", productId);
+        jdbc.update("UPDATE books SET deleted_at = NOW(6) WHERE id = ?", productId);
+        assertError(() -> products.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+        assertError(() -> products.getProductDisplayStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+    }
 
     @Test
     void 예약_결제_확정_취소_복구는_예약과_보유_재고를_정해진_만큼만_바꾼다() {

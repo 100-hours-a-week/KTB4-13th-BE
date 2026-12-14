@@ -40,6 +40,7 @@ public class SecurityConfiguration {
                     "/api/v1/products/*/coupon-price",
                     "/api/v1/search")
                 .permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/products/*/stock", "/api/v2/products/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/coupons", "/api/v1/reviews", "/api/v1/reviews/count").permitAll()
                 .requestMatchers(HttpMethod.POST, "/admin-api/v1/coupons").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/*/login", "/api/v1/auth/*/signup", "/api/v1/auth/reissue").permitAll()

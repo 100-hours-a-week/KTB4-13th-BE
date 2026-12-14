@@ -44,6 +44,20 @@ interface ProductInventoryJpaRepository extends JpaRepository<ProductInventory, 
             """)
     int findAvailableQuantity(@Param("productId") Long productId);
 
+    @Query("""
+            select coalesce(inventory.onHandQuantity - inventory.reservedQuantity, :initialQuantity)
+            from Product product
+            join product.book book
+            left join product.inventory inventory
+            where product.id = :productId
+              and product.deletedAt is null
+              and book.deletedAt is null
+            """)
+    Optional<Integer> findAvailableQuantityForActiveProduct(
+        @Param("productId") Long productId,
+        @Param("initialQuantity") int initialQuantity
+    );
+
     @Modifying(flushAutomatically = true)
     @Query("""
             update ProductInventory inventory

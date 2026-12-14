@@ -20,6 +20,8 @@ import com.book.core.product.api.converter.ProductCommandConverter;
 import com.book.core.product.api.converter.ProductResultConverter;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
 import com.book.core.product.application.result.GetProductDetailResult;
+import com.book.core.product.application.result.ProductDetail;
+import com.book.core.product.application.result.ProductDetailWithoutStock;
 import com.book.core.product.application.result.ProductCouponPriceResult;
 import com.book.core.product.application.command.GetProductsCommand;
 import com.book.core.product.application.command.ProductListSort;
@@ -65,6 +67,21 @@ class ProductControllerTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void 분리한_상세와_재고를_공개_API로_조회한다() throws Exception {
+        when(productService.getProductDetailWithoutStock(any()))
+            .thenReturn(new ProductDetailWithoutStock(
+                new ProductDetail(20L, "상품명", null, "작가", "출판사", LocalDate.of(2026, 1, 1), "소설", null, BigDecimal.TEN, BigDecimal.ONE),
+                List.of(1L)));
+        when(productService.getProductDisplayStock(any())).thenReturn(10);
+
+        mvc.perform(get("/api/v2/products/{productId}", 20)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.productId").value(20)).andExpect(jsonPath("$.data.couponIds[0]").value(1))
+            .andExpect(jsonPath("$.data.stockQuantity").doesNotExist());
+        mvc.perform(get("/api/v1/products/{productId}/stock", 20)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.productId").value(20)).andExpect(jsonPath("$.data.stockQuantity").value(10));
     }
 
     @Test

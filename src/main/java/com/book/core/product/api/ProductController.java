@@ -6,34 +6,37 @@ import com.book.core.product.api.converter.ProductCommandConverter;
 import com.book.core.product.api.converter.ProductResultConverter;
 import com.book.core.product.api.response.ProductCouponPriceResponse;
 import com.book.core.product.api.response.ProductDetailResponse;
+import com.book.core.product.api.response.ProductDetailWithoutStockResponse;
 import com.book.core.product.api.response.ProductListResponse;
+import com.book.core.product.api.response.ProductStockResponse;
 import com.book.core.product.api.spec.ProductControllerSpec;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
+import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.result.ProductCouponPriceResult;
+import com.book.core.product.application.result.ProductDetailWithoutStock;
 import com.book.core.product.application.service.ProductService;
 import jakarta.validation.constraints.Positive;
 import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @Validated
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/v1")
 class ProductController implements ProductControllerSpec {
     private final ProductService productService;
     private final ProductCommandConverter commandConverter;
     private final ProductResultConverter resultConverter;
 
     @Override
-    @GetMapping("/products/{productId}")
+    @GetMapping("/api/v1/products/{productId}")
     public ResponseEntity<ApiResponse<ProductDetailResponse>> getProductDetail(@Positive @PathVariable("productId") final Long productId) {
         final var command = commandConverter.toGetProductDetailCommand(productId);
         final var result = productService.getProductDetail(command);
@@ -42,7 +45,27 @@ class ProductController implements ProductControllerSpec {
     }
 
     @Override
-    @GetMapping("/products/{productId}/coupon-price")
+    @GetMapping("/api/v2/products/{productId}")
+    public ResponseEntity<ApiResponse<ProductDetailWithoutStockResponse>> getProductDetailWithoutStock(
+        @Positive @PathVariable("productId") final Long productId
+    ) {
+        final GetProductDetailCommand command = commandConverter.toGetProductDetailCommand(productId);
+        final ProductDetailWithoutStock result = productService.getProductDetailWithoutStock(command);
+        return ResponseEntity.ok(ApiResponse.ok(resultConverter.toProductDetailWithoutStockResponse(result)));
+    }
+
+    @Override
+    @GetMapping("/api/v1/products/{productId}/stock")
+    public ResponseEntity<ApiResponse<ProductStockResponse>> getProductDisplayStock(
+        @Positive @PathVariable("productId") final Long productId
+    ) {
+        final GetProductDetailCommand command = commandConverter.toGetProductDetailCommand(productId);
+        final ProductStockResponse response = new ProductStockResponse(productId, productService.getProductDisplayStock(command));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(response));
+    }
+
+    @Override
+    @GetMapping("/api/v1/products/{productId}/coupon-price")
     public ResponseEntity<ApiResponse<ProductCouponPriceResponse>> getCouponPrice(
         @UserId(required = false) final Long userId,
         @Positive @PathVariable("productId") final Long productId
@@ -54,7 +77,7 @@ class ProductController implements ProductControllerSpec {
     }
 
     @Override
-    @GetMapping("/items")
+    @GetMapping("/api/v1/items")
     public ResponseEntity<ApiResponse<ProductListResponse>> getProducts(
         @Positive @RequestParam(value = "categoryId", required = false) final Long categoryId,
         @RequestParam(value = "sort", required = false) final String sort,

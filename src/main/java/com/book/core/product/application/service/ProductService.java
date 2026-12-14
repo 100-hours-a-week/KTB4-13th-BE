@@ -12,7 +12,11 @@ import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.GetProductsResult;
 import com.book.core.product.application.result.ProductCouponPriceResult;
 import com.book.core.product.application.usecase.CreateProductRestockUseCase;
+import com.book.core.product.application.result.ProductDetail;
+import com.book.core.product.application.result.ProductDetailWithoutStock;
+import com.book.core.product.application.usecase.GetProductDetailForDisplayUseCase;
 import com.book.core.product.application.usecase.GetProductDetailUseCase;
+import com.book.core.product.application.usecase.GetProductDisplayStockUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
 import com.book.core.product.application.usecase.GetRestockCandidatesUseCase;
@@ -38,12 +42,26 @@ public class ProductService {
     private final CreateProductRestockUseCase createProductRestockUseCase;
     private final GetReceivableRestocksUseCase getReceivableRestocksUseCase;
     private final ReceiveProductRestockUseCase receiveProductRestockUseCase;
+    private final GetProductDetailForDisplayUseCase getProductDetailForDisplayUseCase;
+    private final GetProductDisplayStockUseCase getProductDisplayStockUseCase;
 
     public GetProductDetailResult getProductDetail(final GetProductDetailCommand command) {
         final var product = getProductDetailUseCase.execute(command);
-        final var couponIds = couponTargetReader.execute(List.of(product.productId()));
-        final var activeCouponIds = couponReader.execute(couponIds).stream().map(CouponResult::id).toList();
-        return product.withCouponIds(activeCouponIds);
+        return product.withCouponIds(getActiveCouponIds(product.productId()));
+    }
+
+    public ProductDetailWithoutStock getProductDetailWithoutStock(final GetProductDetailCommand command) {
+        final ProductDetail detail = getProductDetailForDisplayUseCase.execute(command.productId());
+        return new ProductDetailWithoutStock(detail, getActiveCouponIds(detail.productId()));
+    }
+
+    public int getProductDisplayStock(final GetProductDetailCommand command) {
+        return getProductDisplayStockUseCase.execute(command.productId());
+    }
+
+    private List<Long> getActiveCouponIds(final Long productId) {
+        final Set<Long> couponIds = couponTargetReader.execute(List.of(productId));
+        return couponReader.execute(couponIds).stream().map(CouponResult::id).toList();
     }
 
     public ProductCouponPriceResult getCouponPrice(final GetProductCouponPriceCommand command) {

@@ -1,6 +1,7 @@
 package com.book.core.preference.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -21,6 +22,7 @@ import com.book.core.agentchat.application.result.MemoryExtractionTarget;
 import com.book.core.agentchat.application.usecase.GetChatHistoryUseCase;
 import com.book.core.agentchat.application.usecase.GetMemoryExtractionTargetsUseCase;
 import com.book.core.memory.application.command.DeleteUserMemoriesCommand;
+import com.book.core.memory.application.command.SaveUserMemoriesCommand;
 import com.book.core.memory.application.result.UserMemoryGroupResult;
 import com.book.core.memory.application.usecase.DeleteAllUserMemoriesUseCase;
 import com.book.core.memory.application.usecase.DeleteUserMemoriesUseCase;
@@ -57,6 +59,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InOrder;
+import org.mockito.invocation.InvocationOnMock;
 
 class UserPreferenceServiceTest {
     private static final Long USER_ID = 42L;
@@ -80,42 +83,104 @@ class UserPreferenceServiceTest {
             personalizationProfileUseCase, getProfileRefreshTargetsUseCase, refreshRecommendationFeedUseCase, checkUserRestrictionUseCase);
 
     @Test
-    void 온보딩을_완료하지_않았으면_취향_조회와_삭제를_진행하지_않고_409를_던진다() {
+    void 온보딩을_완료하지_않았으면_조회를_진행하지_않고_409를_던진다() {
         when(getOnboardingProgressUseCase.executeCompleted(new GetOnboardingProgressCommand(USER_ID)))
             .thenThrow(new CoreException(ErrorCode.ONBOARDING_NOT_COMPLETED));
 
         assertNotCompleted(() -> userPreferenceService.getPreferences(USER_ID));
-        assertNotCompleted(() -> userPreferenceService.deleteMemories(new DeleteUserMemoriesCommand(USER_ID, List.of(101L))));
-        assertNotCompleted(() -> userPreferenceService.deleteAllMemories(USER_ID));
+
         verifyNoInteractions(getUserMemoriesUseCase, deleteUserMemoriesUseCase, deleteAllUserMemoriesUseCase);
     }
 
     @Test
-    void 온보딩을_완료했으면_선택_삭제와_전체_삭제를_UseCase로_전달한다() {
-        final var command = new DeleteUserMemoriesCommand(USER_ID, List.of(101L));
+    void 온보딩을_완료하지_않았으면_선택_삭제를_진행하지_않고_409를_던진다() {
         when(getOnboardingProgressUseCase.executeCompleted(new GetOnboardingProgressCommand(USER_ID)))
-            .thenReturn(new OnboardingProgressResult(OnboardingStatus.COMPLETED, null, List.of(), List.of()));
+            .thenThrow(new CoreException(ErrorCode.ONBOARDING_NOT_COMPLETED));
 
-        userPreferenceService.deleteMemories(command);
-        userPreferenceService.deleteAllMemories(USER_ID);
+        assertNotCompleted(() -> userPreferenceService.deleteMemories(new DeleteUserMemoriesCommand(USER_ID, List.of(101L))));
 
-        verify(deleteUserMemoriesUseCase).execute(command);
-        verify(deleteAllUserMemoriesUseCase).execute(USER_ID);
+        verifyNoInteractions(getUserMemoriesUseCase, deleteUserMemoriesUseCase, deleteAllUserMemoriesUseCase);
     }
 
     @Test
-    void 취향_기억을_실제로_지웠을_때만_AI_취향_프로필을_갱신하고_갱신_실패는_삭제_결과에_전파하지_않는다() {
-        final var command = new DeleteUserMemoriesCommand(USER_ID, List.of(101L));
+    void 온보딩을_완료하지_않았으면_전체_삭제를_진행하지_않고_409를_던진다() {
         when(getOnboardingProgressUseCase.executeCompleted(new GetOnboardingProgressCommand(USER_ID)))
-            .thenReturn(new OnboardingProgressResult(OnboardingStatus.COMPLETED, null, List.of(), List.of()));
+            .thenThrow(new CoreException(ErrorCode.ONBOARDING_NOT_COMPLETED));
+
+        assertNotCompleted(() -> userPreferenceService.deleteAllMemories(USER_ID));
+
+        verifyNoInteractions(getUserMemoriesUseCase, deleteUserMemoriesUseCase, deleteAllUserMemoriesUseCase);
+    }
+
+    @Test
+    void 선택_삭제가_성공하면_요청을_전달하고_프로필을_갱신한다() {
+        final DeleteUserMemoriesCommand command = new DeleteUserMemoriesCommand(USER_ID, List.of(101L));
+        prepareCompletedOnboarding();
         when(deleteUserMemoriesUseCase.execute(command)).thenReturn(1);
-        when(deleteAllUserMemoriesUseCase.execute(USER_ID)).thenReturn(0);
-        doThrow(new CoreException(ErrorCode.AI_SERVICE_FAILURE)).when(personalizationProfileUseCase).executeUpdate(USER_ID);
 
         userPreferenceService.deleteMemories(command);
+
+        verify(deleteUserMemoriesUseCase).execute(command);
+        verify(personalizationProfileUseCase).executeUpdate(USER_ID);
+    }
+
+    @Test
+    void 선택_삭제가_0건이면_프로필을_갱신하지_않는다() {
+        final DeleteUserMemoriesCommand command = new DeleteUserMemoriesCommand(USER_ID, List.of(101L));
+        prepareCompletedOnboarding();
+        when(deleteUserMemoriesUseCase.execute(command)).thenReturn(0);
+
+        userPreferenceService.deleteMemories(command);
+
+        verify(deleteUserMemoriesUseCase).execute(command);
+        verifyNoInteractions(personalizationProfileUseCase);
+    }
+
+    @Test
+    void 선택_삭제_후_프로필_갱신_실패는_삭제_결과에_전파하지_않는다() {
+        final DeleteUserMemoriesCommand command = new DeleteUserMemoriesCommand(USER_ID, List.of(101L));
+        prepareCompletedOnboarding();
+        when(deleteUserMemoriesUseCase.execute(command)).thenReturn(1);
+        doThrow(new CoreException(ErrorCode.AI_SERVICE_FAILURE)).when(personalizationProfileUseCase).executeUpdate(USER_ID);
+
+        assertThatCode(() -> userPreferenceService.deleteMemories(command)).doesNotThrowAnyException();
+
+        verify(deleteUserMemoriesUseCase).execute(command);
+        verify(personalizationProfileUseCase).executeUpdate(USER_ID);
+    }
+
+    @Test
+    void 전체_삭제가_성공하면_요청을_전달하고_프로필을_갱신한다() {
+        prepareCompletedOnboarding();
+        when(deleteAllUserMemoriesUseCase.execute(USER_ID)).thenReturn(1);
+
         userPreferenceService.deleteAllMemories(USER_ID);
 
-        verify(personalizationProfileUseCase, times(1)).executeUpdate(USER_ID);
+        verify(deleteAllUserMemoriesUseCase).execute(USER_ID);
+        verify(personalizationProfileUseCase).executeUpdate(USER_ID);
+    }
+
+    @Test
+    void 전체_삭제가_0건이면_프로필을_갱신하지_않는다() {
+        prepareCompletedOnboarding();
+        when(deleteAllUserMemoriesUseCase.execute(USER_ID)).thenReturn(0);
+
+        userPreferenceService.deleteAllMemories(USER_ID);
+
+        verify(deleteAllUserMemoriesUseCase).execute(USER_ID);
+        verifyNoInteractions(personalizationProfileUseCase);
+    }
+
+    @Test
+    void 전체_삭제_후_프로필_갱신_실패는_삭제_결과에_전파하지_않는다() {
+        prepareCompletedOnboarding();
+        when(deleteAllUserMemoriesUseCase.execute(USER_ID)).thenReturn(1);
+        doThrow(new CoreException(ErrorCode.AI_SERVICE_FAILURE)).when(personalizationProfileUseCase).executeUpdate(USER_ID);
+
+        assertThatCode(() -> userPreferenceService.deleteAllMemories(USER_ID)).doesNotThrowAnyException();
+
+        verify(deleteAllUserMemoriesUseCase).execute(USER_ID);
+        verify(personalizationProfileUseCase).executeUpdate(USER_ID);
     }
 
     @Test
@@ -361,15 +426,26 @@ class UserPreferenceServiceTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = ErrorCode.class, names = {"AI_SERVICE_FAILURE", "AI_MEMORY_EXTRACTION_INVALID_RESPONSE"})
-    void 재시도_대상이_아닌_오류는_즉시_실패한다(final ErrorCode error) {
-        prepareTargets(List.of(new MemoryExtractionTarget(1L, 11L, 1)));
-        when(extraction.execute(any())).thenThrow(new CoreException(error));
+    @EnumSource(value = ErrorCode.class,
+        names = {"AI_SERVICE_FAILURE", "AI_MEMORY_EXTRACTION_INVALID_RESPONSE", "AI_SERVICE_UNAUTHORIZED"})
+    void 재시도_대상이_아닌_오류는_한_번만_호출하고_같은_회원만_건너뛴다(final ErrorCode error) {
+        prepareTargets(List.of(new MemoryExtractionTarget(1L, 11L, 1), new MemoryExtractionTarget(1L, 12L, 1),
+            new MemoryExtractionTarget(2L, 21L, 1)));
+        when(extraction.execute(any())).thenAnswer((final InvocationOnMock invocation) -> {
+            final ExtractUserMemoriesCommand command = invocation.getArgument(0);
+            if (command.userId().equals(1L)) {
+                throw new CoreException(error);
+            }
+            return List.of();
+        });
+        when(save.execute(any())).thenReturn(true);
 
-        assertThat(userPreferenceService.extractNightlyMemories()).isEmpty();
+        assertThat(userPreferenceService.extractNightlyMemories()).containsExactly(2L);
 
-        verify(extraction).execute(any());
-        verifyNoInteractions(save);
+        verify(extraction).execute(argThat((final ExtractUserMemoriesCommand command) -> command.conversationId().equals("11")));
+        verify(extraction, times(0)).execute(argThat((final ExtractUserMemoriesCommand command) -> command.conversationId().equals("12")));
+        verify(extraction).execute(argThat((final ExtractUserMemoriesCommand command) -> command.conversationId().equals("21")));
+        verify(save).execute(argThat((final SaveUserMemoriesCommand command) -> command.sessionId().equals(21L)));
     }
 
     @Test
@@ -426,6 +502,11 @@ class UserPreferenceServiceTest {
         assertThat(restored).isTrue();
         verify(extraction).execute(any());
         verifyNoInteractions(save);
+    }
+
+    private void prepareCompletedOnboarding() {
+        when(getOnboardingProgressUseCase.executeCompleted(new GetOnboardingProgressCommand(USER_ID)))
+            .thenReturn(new OnboardingProgressResult(OnboardingStatus.COMPLETED, null, List.of(), List.of()));
     }
 
     private void prepareTargets(final List<MemoryExtractionTarget> targets) {

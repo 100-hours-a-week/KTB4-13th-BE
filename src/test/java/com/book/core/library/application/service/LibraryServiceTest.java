@@ -60,34 +60,42 @@ class LibraryServiceTest {
     }
 
     @Test
-    void 동시_담기로_UNIQUE_제약이_충돌하면_한_번만_다시_실행하고_반복되면_그대로_전파한다() {
+    void 동시_담기의_UNIQUE_충돌은_한_번_다시_시도해_성공할_수_있다() {
         final AddLibraryBooksCommand command = new AddLibraryBooksCommand(42L, List.of(1L));
         when(getBooksUseCase.execute(List.of(1L))).thenReturn(List.of(mock(Book.class)));
         doThrow(new DuplicateKeyException("uk")).doNothing().when(addLibraryBooksUseCase).execute(command);
 
         service.addBooks(command);
-        verify(addLibraryBooksUseCase, times(2)).execute(command);
 
-        doThrow(new DuplicateKeyException("uk")).when(addLibraryBooksUseCase).execute(command);
-        assertThatThrownBy(() -> service.addBooks(command)).isInstanceOf(DuplicateKeyException.class);
-        verify(addLibraryBooksUseCase, times(4)).execute(command);
+        verify(addLibraryBooksUseCase, times(2)).execute(command);
     }
 
     @Test
-    void 사진에서_찾은_책은_ISBN으로_찾은_BE_도서_ID를_붙이고_연결되지_않은_책과_못_찾은_책은_bookId_없이_전달한다() {
+    void UNIQUE_충돌이_반복되면_두_번째_실패를_전파하고_더_시도하지_않는다() {
+        final AddLibraryBooksCommand command = new AddLibraryBooksCommand(42L, List.of(1L));
+        final DuplicateKeyException failure = new DuplicateKeyException("uk");
+        when(getBooksUseCase.execute(List.of(1L))).thenReturn(List.of(mock(Book.class)));
+        doThrow(failure).when(addLibraryBooksUseCase).execute(command);
+
+        assertThatThrownBy(() -> service.addBooks(command)).isSameAs(failure);
+
+        verify(addLibraryBooksUseCase, times(2)).execute(command);
+    }
+
+    @Test
+    void 사진에서_찾은_책의_ISBN을_조회하고_나머지_응답을_보존해_BE_도서_ID를_연결한다() {
         final List<Spine> spines = List.of(new Spine(1, List.of(List.of(0.1, 0.2))));
-        when(scanShelfPhotoUseCase.execute(SCAN))
-            .thenReturn(new ShelfScanResult("shelf", List.of(new Item("FOUND", "책1", book("9788900000011"), spines),
-                new Item("FOUND", "책2", book("9788900000028"), List.of()), new Item("NOT_FOUND", "읽은 글자", null, List.of()))));
+        final Item unmatched = new Item("FOUND", "책2", book(null, "9788900000028"), List.of());
+        final Item notFound = new Item("NOT_FOUND", "읽은 글자", null, List.of());
+        when(scanShelfPhotoUseCase.execute(SCAN)).thenReturn(new ShelfScanResult("shelf",
+            List.of(new Item("FOUND", "책1", book(null, "9788900000011"), spines), unmatched, notFound)));
         when(getAiBookIdentifiersUseCase.findBookIds(List.of("9788900000011", "9788900000028"))).thenReturn(Map.of("9788900000011", 101L));
 
         final ShelfScanResult result = service.scanPhoto(SCAN);
 
-        assertThat(result.photoType()).isEqualTo("shelf");
-        assertThat(result.items()).extracting(item -> item.book() == null ? null : item.book().bookId()).containsExactly(101L, null, null);
-        assertThat(result.items().getFirst().book().isbn()).isEqualTo("9788900000011");
-        assertThat(result.items().getFirst().spines()).isEqualTo(spines);
-        assertThat(result.items().getLast()).isEqualTo(new Item("NOT_FOUND", "읽은 글자", null, List.of()));
+        verify(getAiBookIdentifiersUseCase).findBookIds(List.of("9788900000011", "9788900000028"));
+        assertThat(result).isEqualTo(new ShelfScanResult("shelf",
+            List.of(new Item("FOUND", "책1", book(101L, "9788900000011"), spines), unmatched, notFound)));
     }
 
     @Test
@@ -98,7 +106,7 @@ class LibraryServiceTest {
         verifyNoInteractions(getAiBookIdentifiersUseCase);
     }
 
-    private static ShelfScanResult.Book book(final String isbn) {
-        return new ShelfScanResult.Book(null, isbn, "제목", "저자", "출판사", 2020, null);
+    private static ShelfScanResult.Book book(final Long bookId, final String isbn) {
+        return new ShelfScanResult.Book(bookId, isbn, "제목", "저자", "출판사", 2020, null);
     }
 }

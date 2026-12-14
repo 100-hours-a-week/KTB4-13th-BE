@@ -50,6 +50,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -128,10 +130,19 @@ class OrderServiceTest {
         verifyNoInteractions(createOrderUseCase);
     }
 
-    @Test
+    @ParameterizedTest
+    @CsvSource({
+        "0,장바구니 상품 품절,장바구니에 담아둔 '상품 701'의 재고가 모두 소진됐어요.",
+        "1,장바구니 상품 품절 임박,장바구니에 담아둔 '상품 701'의 재고가 1권 남았어요.",
+        "2,장바구니 상품 품절 임박,장바구니에 담아둔 '상품 701'의 재고가 2권 남았어요.",
+        "3,장바구니 상품 품절 임박,장바구니에 담아둔 '상품 701'의 재고가 3권 남았어요."})
     @SuppressWarnings("unchecked")
-    void 품절_임박에_진입하면_커밋_후_주문자를_뺀_장바구니_사용자에게_알림을_등록한다() {
-        when(reserveProductInventoryUseCase.execute(any())).thenReturn(Map.of(701L, 0));
+    void 품절_임박에_진입하면_커밋_후_주문자를_뺀_장바구니_사용자에게_알림을_등록한다(
+        final int availableQuantity,
+        final String expectedTitle,
+        final String expectedBody
+    ) {
+        when(reserveProductInventoryUseCase.execute(any())).thenReturn(Map.of(701L, availableQuantity));
         when(getCartUserIdsByProductIdUseCase.execute(701L)).thenReturn(List.of(7L, 42L));
         TransactionSynchronizationManager.initSynchronization();
         try {
@@ -143,7 +154,7 @@ class OrderServiceTest {
             final ArgumentCaptor<List<CreateNotificationCommand>> captor = ArgumentCaptor.forClass(List.class);
             verify(notificationService).createAllAsync(captor.capture());
             assertThat(captor.getValue())
-                .containsExactly(new CreateNotificationCommand(7L, "장바구니 상품 품절", "장바구니에 담아둔 '상품 701'의 재고가 모두 소진됐어요."));
+                .containsExactly(new CreateNotificationCommand(7L, expectedTitle, expectedBody));
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }

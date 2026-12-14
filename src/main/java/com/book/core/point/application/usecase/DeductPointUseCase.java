@@ -11,6 +11,7 @@ import com.book.core.point.domain.PointHistory;
 import com.book.core.point.domain.PointRecovery;
 import com.book.core.point.domain.enums.PointType;
 import java.math.BigDecimal;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
@@ -68,7 +69,7 @@ public class DeductPointUseCase {
         if (reviewId == null || amount.signum() < 0) {
             throw new CoreException(ErrorCode.INVALID_REQUEST);
         }
-        final var existing = recoveries.findBySource(PointType.REVIEW, reviewId);
+        final Optional<PointRecovery> existing = recoveries.findBySource(PointType.REVIEW, reviewId);
         if (existing.isPresent()) {
             if (!existing.get().userId().equals(balance.userId()) || existing.get().originalAmount().compareTo(amount) != 0) {
                 throw new CoreException(ErrorCode.INVALID_REQUEST);

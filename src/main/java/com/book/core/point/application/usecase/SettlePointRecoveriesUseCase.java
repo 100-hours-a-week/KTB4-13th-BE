@@ -9,6 +9,7 @@ import com.book.core.point.domain.PointRecovery;
 import com.book.core.point.domain.PointRecoverySettlement;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 
 @UseCase
@@ -26,7 +27,7 @@ public class SettlePointRecoveriesUseCase {
         if (availableAmount.signum() <= 0) {
             return;
         }
-        final var outstanding = recoveries.findOutstandingByUserId(balance.userId());
+        final List<PointRecovery> outstanding = recoveries.findOutstandingByUserId(balance.userId());
         if (outstanding.isEmpty()) {
             return;
         }

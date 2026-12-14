@@ -11,7 +11,9 @@ import com.book.core.point.domain.enums.PointType;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -94,12 +96,12 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         balances.save(new PointBalance(null, userId, new BigDecimal("100")));
         final CountDownLatch ready = new CountDownLatch(2);
         final CountDownLatch start = new CountDownLatch(1);
-        try (final var executor = Executors.newFixedThreadPool(2)) {
-            final var first = executor.submit(() -> {
+        try (final ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            final Future<?> first = executor.submit(() -> {
                 reclaimAfterStart(userId, reviewId, ready, start);
                 return null;
             });
-            final var second = executor.submit(() -> {
+            final Future<?> second = executor.submit(() -> {
                 reclaimAfterStart(userId, reviewId, ready, start);
                 return null;
             });
@@ -120,12 +122,12 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         deduct.reclaim(userId, PointType.REVIEW, 8_122_009L, new BigDecimal("700"));
         final CountDownLatch ready = new CountDownLatch(2);
         final CountDownLatch start = new CountDownLatch(1);
-        try (final var executor = Executors.newFixedThreadPool(2)) {
-            final var first = executor.submit(() -> {
+        try (final ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            final Future<?> first = executor.submit(() -> {
                 earnAfterStart(userId, 8_122_010L, "200", ready, start);
                 return null;
             });
-            final var second = executor.submit(() -> {
+            final Future<?> second = executor.submit(() -> {
                 earnAfterStart(userId, 8_122_011L, "300", ready, start);
                 return null;
             });
@@ -164,8 +166,8 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         balances.save(new PointBalance(null, userId, new BigDecimal("100")));
         final CountDownLatch snapshotRead = new CountDownLatch(1);
         final CountDownLatch continueTransaction = new CountDownLatch(1);
-        try (final var executor = Executors.newSingleThreadExecutor()) {
-            final var earning = executor.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+        try (final ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            final Future<?> earning = executor.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
                 jdbc.queryForObject("SELECT COUNT(*) FROM point_recovery WHERE user_id = ?", Long.class, userId);
                 snapshotRead.countDown();
                 await(continueTransaction);
@@ -187,8 +189,8 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         deduct.reclaim(userId, PointType.REVIEW, 8_122_015L, new BigDecimal("500"));
         final CountDownLatch snapshotRead = new CountDownLatch(1);
         final CountDownLatch continueTransaction = new CountDownLatch(1);
-        try (final var executor = Executors.newSingleThreadExecutor()) {
-            final var earning = executor.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+        try (final ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            final Future<?> earning = executor.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
                 jdbc.queryForObject("SELECT COUNT(*) FROM point_recovery WHERE user_id = ?", Long.class, userId);
                 snapshotRead.countDown();
                 await(continueTransaction);

@@ -10,9 +10,8 @@ import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
 
 public interface PointRecoveryJpaRepository extends JpaRepository<PointRecovery, Long> {
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<PointRecovery> findBySourceTypeAndSourceReferenceId(PointType sourceType, Long sourceReferenceId);
+    Optional<PointRecovery> findBySourceTypeAndSourceReferenceId(final PointType sourceType, final Long sourceReferenceId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    List<PointRecovery> findByUserIdAndRemainingAmountGreaterThanOrderByIdAsc(Long userId, BigDecimal amount);
+    List<PointRecovery> findByUserIdAndRemainingAmountGreaterThanOrderByIdAsc(final Long userId, final BigDecimal amount);
 }

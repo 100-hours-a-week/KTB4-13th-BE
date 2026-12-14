@@ -2,6 +2,7 @@ package com.book.core.point.infrastructure.persistence.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.book.core.point.application.port.PointRecoveryRepositoryPort;
 import com.book.core.point.application.usecase.DeductPointUseCase;
 import com.book.core.point.application.usecase.EarnPointUseCase;
 import com.book.core.point.application.usecase.ReleasePaymentPointsUseCase;
@@ -23,6 +24,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -40,6 +42,8 @@ class ReviewPointRecoveryMySqlIntegrationTest {
 
     @Autowired
     private PointBalanceJpaRepository balances;
+    @Autowired
+    private PointRecoveryRepositoryPort recoveries;
     @Autowired
     private EarnPointUseCase earn;
     @Autowired
@@ -113,6 +117,23 @@ class ReviewPointRecoveryMySqlIntegrationTest {
         assertThat(balance(userId)).isEqualByComparingTo("0");
         assertThat(remaining(userId)).usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("400"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_history WHERE user_id = ?", Long.class, userId)).isEqualTo(1L);
+    }
+
+    @Test
+    void 서로_다른_회원이_동시에_리뷰를_삭제해도_모두_회수한다() throws Exception {
+        final long firstUserId = 8_121_012L;
+        final long secondUserId = 8_121_013L;
+        balances.save(new PointBalance(null, firstUserId, new BigDecimal("1000")));
+        balances.save(new PointBalance(null, secondUserId, new BigDecimal("1000")));
+        final CountDownLatch bothRead = new CountDownLatch(2);
+        try (final ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            final Future<?> first = executor.submit(() -> reclaimAfterBothRead(firstUserId, 8_122_101L, bothRead));
+            final Future<?> second = executor.submit(() -> reclaimAfterBothRead(secondUserId, 8_122_102L, bothRead));
+            first.get(20, TimeUnit.SECONDS);
+            second.get(20, TimeUnit.SECONDS);
+        }
+        assertThat(balance(firstUserId)).isEqualByComparingTo("500");
+        assertThat(balance(secondUserId)).isEqualByComparingTo("500");
     }
 
     @Test
@@ -285,6 +306,15 @@ class ReviewPointRecoveryMySqlIntegrationTest {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("동시 처리 대기 중 인터럽트가 발생했습니다.", exception);
         }
+    }
+
+    private void reclaimAfterBothRead(final long userId, final long reviewId, final CountDownLatch bothRead) {
+        new TransactionTemplate(transactions).executeWithoutResult((final TransactionStatus status) -> {
+            assertThat(recoveries.findBySource(PointType.REVIEW, reviewId)).isEmpty();
+            bothRead.countDown();
+            await(bothRead);
+            deduct.reclaim(userId, PointType.REVIEW, reviewId, new BigDecimal("500"));
+        });
     }
 
     private void earnAfterStart(

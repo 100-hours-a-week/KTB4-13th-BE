@@ -19,7 +19,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class GetOnboardingQuestionUseCaseTest {
     private final FakeOnboardingQuestionRepository questionRepository = new FakeOnboardingQuestionRepository();
@@ -127,6 +131,41 @@ class GetOnboardingQuestionUseCaseTest {
             assertThatThrownBy(() -> useCase.execute(new GetOnboardingQuestionCommand(42L, questionId, List.of(9L))))
                 .isInstanceOf(CoreException.class).extracting("errorCode").isEqualTo(ErrorCode.INVALID_REQUEST);
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("mixedParentSelections")
+    void 부모_조건이_섞인_선택지에서도_응답한_부모의_항목만_기존_순서로_반환한다(
+        final Long parentId,
+        final List<Long> expectedOptionIds
+    ) {
+        questionRepository.questions.put(4L, new OnboardingQuestion(4L, "subcategory", "Q4", 1, 9, 4));
+        optionRepository.optionsByQuestionId.put(4L, List.of(
+            new OnboardingOption(1L, 4L, null, "root", "부모 없는 항목", 1),
+            new OnboardingOption(24L, 4L, 9L, "sf", "SF", 3),
+            new OnboardingOption(28L, 4L, 10L, "psychology", "심리학", 4),
+            new OnboardingOption(23L, 4L, 9L, "thriller", "추리", 2)));
+        answerRepository.answersByUserId.put(42L, List.of(UserOnboardingAnswer.of(42L, parentId)));
+
+        final OnboardingQuestionResult result = useCase.execute(new GetOnboardingQuestionCommand(42L, 4L));
+
+        assertThat(result.options()).extracting("optionId").containsExactlyElementsOf(expectedOptionIds);
+    }
+
+    @Test
+    void 부모_없는_항목이_섞여도_일치하는_선행_답변이_없으면_기존_오류를_던진다() {
+        questionRepository.questions.put(4L, new OnboardingQuestion(4L, "subcategory", "Q4", 1, 9, 4));
+        optionRepository.optionsByQuestionId.put(4L, List.of(
+            new OnboardingOption(1L, 4L, null, "root", "부모 없는 항목", 1),
+            new OnboardingOption(23L, 4L, 9L, "thriller", "추리", 2)));
+        answerRepository.answersByUserId.put(42L, List.of(UserOnboardingAnswer.of(42L, 99L)));
+
+        assertThatThrownBy(() -> useCase.execute(new GetOnboardingQuestionCommand(42L, 4L))).isInstanceOf(CoreException.class)
+            .extracting("errorCode").isEqualTo(ErrorCode.ONBOARDING_PARENT_QUESTION_NOT_ANSWERED);
+    }
+
+    private static Stream<Arguments> mixedParentSelections() {
+        return Stream.of(Arguments.of(9L, List.of(24L, 23L)), Arguments.of(10L, List.of(28L)));
     }
 
     private void givenCategoryQuestions() {

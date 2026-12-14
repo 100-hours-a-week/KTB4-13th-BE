@@ -49,12 +49,15 @@ public class GetOnboardingQuestionUseCase {
 
         final Set<Long> answeredOptionIds =
             answerRepository.findByUserId(userId).stream().map(answer -> answer.onboardingOptionId()).collect(Collectors.toSet());
-        final Set<Long> matchedParentOptionIds = parentOptionIds.stream().filter(answeredOptionIds::contains).collect(Collectors.toSet());
-        if (matchedParentOptionIds.isEmpty()) {
+        final List<OnboardingOption> matchedOptions = allOptions.stream()
+            .filter((final OnboardingOption option) -> option.parentOptionId() != null
+                && answeredOptionIds.contains(option.parentOptionId()))
+            .toList();
+        if (matchedOptions.isEmpty()) {
             throw new CoreException(ErrorCode.ONBOARDING_PARENT_QUESTION_NOT_ANSWERED);
         }
 
-        return allOptions.stream().filter(option -> matchedParentOptionIds.contains(option.parentOptionId())).toList();
+        return matchedOptions;
     }
 
     private List<OnboardingOption> resolveOptionsByRequestedParents(

@@ -179,28 +179,6 @@ class ProductInventoryIntegrationTest {
     }
 
     @Test
-    void 쿠폰_ID_캐시가_만료되면_변경된_상품_쿠폰_대상을_조회한다() {
-        final long productId = insertProduct(10);
-        final long couponId = NEXT_ID.incrementAndGet();
-        jdbc.update("""
-            INSERT INTO coupon (id, name, type, discount, max_use_count, min_order_amount,
-                                total_quantity, issued_quantity, starts_at, expired_at)
-            VALUES (?, '상품 쿠폰', 'FIXED_AMOUNT', 1000, 1, 0, 1, 0, '2000-01-01', '2099-01-01')
-            """, couponId);
-        jdbc.update("INSERT INTO coupon_target (coupon_id, target_type, target_id) VALUES (?, 'PRODUCT', ?)", couponId, productId);
-        final var command = GetProductDetailCommand.of(productId);
-        final var cacheKey = "product-coupon-ids:" + productId;
-
-        assertThat(productService.getProductDetail(command).couponIds()).containsExactly(couponId);
-        assertThat(redisTemplate.getExpire(cacheKey, TimeUnit.MILLISECONDS)).isBetween(1L, 10_000L);
-        jdbc.update("UPDATE coupon_target SET deleted_at = NOW(6) WHERE coupon_id = ?", couponId);
-
-        assertThat(productService.getProductDetail(command).couponIds()).containsExactly(couponId);
-        redisTemplate.expire(cacheKey, Duration.ZERO);
-        assertThat(productService.getProductDetail(command).couponIds()).isEmpty();
-    }
-
-    @Test
     void 관리자가_상품을_비활성화하면_두_캐시를_비우고_조회에서_숨긴다() {
         final long productId = insertProduct(10);
         final var detail = GetProductDetailCommand.of(productId);

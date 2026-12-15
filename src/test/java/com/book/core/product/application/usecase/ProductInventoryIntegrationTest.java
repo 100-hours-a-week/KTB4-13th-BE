@@ -82,6 +82,8 @@ class ProductInventoryIntegrationTest {
         assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(10);
         assertThat(redisTemplate.getExpire(stockKey(productId), TimeUnit.MILLISECONDS)).isBetween(1L, 2_000L);
         assertThat(redisTemplate.opsForValue().get(detailKey(productId))).doesNotContain("stockQuantity", "couponIds");
+        assertThat(redisTemplate.getExpire(detailKey(productId), TimeUnit.MILLISECONDS))
+            .isBetween(TimeUnit.HOURS.toMillis(23), TimeUnit.DAYS.toMillis(1));
         reserve.execute(quantities(productId, 3));
 
         assertError(() -> reserve.execute(quantities(productId, 8)), ErrorCode.INSUFFICIENT_PRODUCT_STOCK);

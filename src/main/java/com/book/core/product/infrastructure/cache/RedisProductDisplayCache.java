@@ -25,7 +25,8 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 @RequiredArgsConstructor
 class RedisProductDisplayCache implements ProductDisplayCache {
-    private static final long DETAIL_TTL_MILLIS = 60_000L;
+    private static final long DETAIL_TTL_MILLIS = TimeUnit.DAYS.toMillis(1);
+    private static final long GENERATION_TTL_MILLIS = TimeUnit.MINUTES.toMillis(1);
     private static final long NO_TTL = 0L;
     private static final long LOCAL_STOCK_TTL_MILLIS = 1_000L;
     private static final RedisScript<String> LOOKUP = RedisScript.of(new ClassPathResource("lua/display-lookup.lua"), String.class);
@@ -52,8 +53,8 @@ class RedisProductDisplayCache implements ProductDisplayCache {
         final String lookup;
         final long started = System.nanoTime();
         try {
-            lookup = redis.execute(LOOKUP, cacheKeys(productId, key), UUID.randomUUID().toString(), Long.toString(DETAIL_TTL_MILLIS),
-                Long.toString(LOCAL_STOCK_TTL_MILLIS));
+            lookup = redis.execute(LOOKUP, cacheKeys(productId, key), UUID.randomUUID().toString(),
+                Long.toString(GENERATION_TTL_MILLIS), Long.toString(LOCAL_STOCK_TTL_MILLIS));
             if (lookup != null && lookup.startsWith("L")) {
                 final LocalStock stock = new LocalStock(mapper.readValue(lookup.substring(1), Integer.class), started);
                 if (stock.isFresh()) {
@@ -154,7 +155,7 @@ class RedisProductDisplayCache implements ProductDisplayCache {
     }
 
     private String lookup(final List<String> keys) {
-        return redis.execute(LOOKUP, keys, UUID.randomUUID().toString(), Long.toString(DETAIL_TTL_MILLIS));
+        return redis.execute(LOOKUP, keys, UUID.randomUUID().toString(), Long.toString(GENERATION_TTL_MILLIS));
     }
 
     private String detailKey(final Long productId) {

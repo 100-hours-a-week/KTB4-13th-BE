@@ -13,7 +13,6 @@ import com.book.core.product.application.port.ProductDetailRepositoryPort;
 import com.book.core.product.application.port.ProductDisplayCache;
 import com.book.core.product.application.service.ProductAdminService;
 import com.book.core.product.application.service.ProductService;
-import com.book.core.product.domain.ProductInventory;
 import java.sql.ResultSet;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -167,13 +166,12 @@ class ProductInventoryIntegrationTest {
     }
 
     @Test
-    void 재고_행이_없으면_초기_수량을_표시하고_캐시_미스_SQL로_활성_상태를_확인한다() {
-        final long productId = NEXT_ID.incrementAndGet();
-        insertBookAndProduct(productId);
+    void 재고가_0개인_상품은_가용_수량_0을_표시하고_SQL로_활성_상태를_확인한다() {
+        final long productId = insertProduct(0);
         final var command = GetProductDetailCommand.of(productId);
 
         final var stockSql = sql
-            .capture(() -> assertThat(productService.getProductDisplayStock(command)).isEqualTo(ProductInventory.INITIAL_ON_HAND_QUANTITY));
+            .capture(() -> assertThat(productService.getProductDisplayStock(command)).isZero());
         assertThat(stockSql).hasSize(1).allSatisfy(statement -> assertThat(statement)
             .contains("products", "books", "product_inventory", "reserved_quantity"));
     }
@@ -201,6 +199,7 @@ class ProductInventoryIntegrationTest {
         final long productId = NEXT_ID.incrementAndGet();
         final long bookId = NEXT_ID.incrementAndGet();
         insertBookAndProduct(productId, bookId);
+        jdbc.update("INSERT INTO product_inventory (product_id, on_hand_quantity) VALUES (?, 20)", productId);
         final var detail = GetProductDetailCommand.of(productId);
         final var deactivate = new DeactivateBookCommand(bookId);
         productService.getProductDetail(detail);
@@ -445,16 +444,17 @@ class ProductInventoryIntegrationTest {
     }
 
     @Test
-    void 재고_행이_없는_상품은_기본_재고로_예약한다() {
+    void 재고_행이_없는_상품은_조회하거나_예약해도_재고가_생기지_않는다() {
         final long productId = NEXT_ID.incrementAndGet();
         insertBookAndProduct(productId);
 
-        reserve.execute(quantities(productId, 2));
+        final var command = GetProductDetailCommand.of(productId);
+        assertError(() -> productService.getProductDisplayStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+        assertError(() -> reserve.execute(quantities(productId, 2)), ErrorCode.INSUFFICIENT_PRODUCT_STOCK);
 
-        assertThat(jdbc.queryForMap(
-            "SELECT on_hand_quantity, reserved_quantity, reorder_point, target_stock FROM product_inventory " + "WHERE product_id = ?",
-            productId)).containsEntry("on_hand_quantity", 20).containsEntry("reserved_quantity", 2).containsEntry("reorder_point", 3)
-            .containsEntry("target_stock", 20);
+        assertThat(redisTemplate.hasKey(stockKey(productId))).isFalse();
+        assertThat(pendingInvalidations(productId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM product_inventory WHERE product_id = ?", Integer.class, productId)).isZero();
     }
 
     private long insertProduct(final int onHandQuantity) {

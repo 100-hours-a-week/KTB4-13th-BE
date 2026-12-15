@@ -21,7 +21,6 @@ import lombok.experimental.Accessors;
 @Getter
 @Accessors(fluent = true)
 public class ProductInventory {
-    public static final int INITIAL_ON_HAND_QUANTITY = 20;
     public static final int DEFAULT_REORDER_POINT = 3;
     public static final int DEFAULT_TARGET_STOCK = 20;
     public static final int LOW_STOCK_QUANTITY = 3;
@@ -47,8 +46,8 @@ public class ProductInventory {
     @Column(name = "target_stock", nullable = false)
     private int targetStock;
 
-    ProductInventory(final Product product, final int onHandQuantity) {
-        if (product == null || onHandQuantity < 0) {
+    ProductInventory(final Product product, final Integer onHandQuantity) {
+        if (product == null || onHandQuantity == null || onHandQuantity < 0) {
             throw new CoreException(ErrorCode.INVALID_REQUEST);
         }
         this.product = product;

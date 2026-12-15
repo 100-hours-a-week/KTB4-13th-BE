@@ -113,7 +113,7 @@ class ProductRepositoryIntegrationTest {
     }
 
     @Test
-    void 서로_다른_Book에는_각각_Product를_저장할_수_있다() {
+    void 서로_다른_도서의_상품을_저장하면_명시한_수량으로_재고도_저장한다() {
         insertBook(1401L, "북 A", null);
         insertBook(1402L, "북 B", null);
 
@@ -122,6 +122,9 @@ class ProductRepositoryIntegrationTest {
 
         assertThat(productA.id()).isNotNull();
         assertThat(productB.id()).isNotNull();
+        assertThat(jdbc.queryForList(
+            "SELECT on_hand_quantity FROM product_inventory WHERE product_id IN (?, ?)", Integer.class, productA.id(), productB.id()))
+            .containsExactly(10, 10);
     }
 
     @Test
@@ -459,6 +462,7 @@ class ProductRepositoryIntegrationTest {
                     deleted_at, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, bookId, name, 20000.00, 18000.00, 12000.00, 10, deletedAt, createdAt, createdAt);
+        jdbc.update("INSERT INTO product_inventory (product_id, on_hand_quantity) VALUES (?, 10)", id);
     }
 
     private void insertCategory(final long id, final String name, final Timestamp deletedAt) {

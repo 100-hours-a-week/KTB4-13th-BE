@@ -45,18 +45,15 @@ interface ProductInventoryJpaRepository extends JpaRepository<ProductInventory, 
     int findAvailableQuantity(@Param("productId") Long productId);
 
     @Query("""
-            select coalesce(inventory.onHandQuantity - inventory.reservedQuantity, :initialQuantity)
+            select inventory.onHandQuantity - inventory.reservedQuantity
             from Product product
             join product.book book
-            left join product.inventory inventory
+            join product.inventory inventory
             where product.id = :productId
               and product.deletedAt is null
               and book.deletedAt is null
             """)
-    Optional<Integer> findAvailableQuantityForActiveProduct(
-        @Param("productId") Long productId,
-        @Param("initialQuantity") int initialQuantity
-    );
+    Optional<Integer> findAvailableQuantityForActiveProduct(@Param("productId") Long productId);
 
     @Modifying(flushAutomatically = true)
     @Query("""
@@ -85,16 +82,4 @@ interface ProductInventoryJpaRepository extends JpaRepository<ProductInventory, 
             where inventory.productId = :productId
             """)
     int restore(@Param("productId") Long productId, @Param("quantity") int quantity);
-
-    @Modifying
-    @Query(value = """
-            INSERT IGNORE INTO product_inventory (product_id, on_hand_quantity, reserved_quantity, reorder_point, target_stock)
-            VALUES (:productId, :onHandQuantity, 0, :reorderPoint, :targetStock)
-            """, nativeQuery = true)
-    int insertIfMissing(
-        @Param("productId") Long productId,
-        @Param("onHandQuantity") int onHandQuantity,
-        @Param("reorderPoint") int reorderPoint,
-        @Param("targetStock") int targetStock
-    );
 }

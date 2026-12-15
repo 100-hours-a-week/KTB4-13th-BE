@@ -1,7 +1,6 @@
 package com.book.core.product.infrastructure.persistence.repository;
 
 import com.book.core.product.application.port.ProductInventoryRepositoryPort;
-import com.book.core.product.domain.ProductInventory;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -13,14 +12,6 @@ class ProductInventoryRepositoryAdapter implements ProductInventoryRepositoryPor
 
     @Override
     public boolean reserve(final Long productId, final int quantity) {
-        if (jpaRepository.reserve(productId, quantity) == 1) {
-            return true;
-        }
-        if (jpaRepository.existsById(productId)) {
-            return false;
-        }
-        jpaRepository.insertIfMissing(productId, ProductInventory.INITIAL_ON_HAND_QUANTITY, ProductInventory.DEFAULT_REORDER_POINT,
-            ProductInventory.DEFAULT_TARGET_STOCK);
         return jpaRepository.reserve(productId, quantity) == 1;
     }
 
@@ -31,7 +22,7 @@ class ProductInventoryRepositoryAdapter implements ProductInventoryRepositoryPor
 
     @Override
     public Optional<Integer> findAvailableQuantityForActiveProduct(final Long productId) {
-        return jpaRepository.findAvailableQuantityForActiveProduct(productId, ProductInventory.INITIAL_ON_HAND_QUANTITY);
+        return jpaRepository.findAvailableQuantityForActiveProduct(productId);
     }
 
     @Override

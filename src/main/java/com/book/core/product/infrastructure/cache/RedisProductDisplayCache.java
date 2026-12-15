@@ -18,7 +18,8 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 @RequiredArgsConstructor
 class RedisProductDisplayCache implements ProductDisplayCache {
-    private static final long DETAIL_TTL_MILLIS = 60_000L;
+    private static final long DETAIL_TTL_MILLIS = TimeUnit.DAYS.toMillis(1);
+    private static final long GENERATION_TTL_MILLIS = TimeUnit.MINUTES.toMillis(1);
     private static final RedisScript<String> LOOKUP = RedisScript.of(new ClassPathResource("lua/display-lookup.lua"), String.class);
     private static final RedisScript<Long> STORE = RedisScript.of(new ClassPathResource("lua/display-store.lua"), Long.class);
     private final StringRedisTemplate redis;
@@ -53,7 +54,7 @@ class RedisProductDisplayCache implements ProductDisplayCache {
     }
 
     private String lookup(final List<String> keys) {
-        return redis.execute(LOOKUP, keys, UUID.randomUUID().toString(), Long.toString(DETAIL_TTL_MILLIS));
+        return redis.execute(LOOKUP, keys, UUID.randomUUID().toString(), Long.toString(GENERATION_TTL_MILLIS));
     }
 
     private String detailKey(final Long productId) {

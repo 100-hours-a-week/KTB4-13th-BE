@@ -85,7 +85,8 @@ class ProductInventoryIntegrationTest {
         assertThat(miss.get(1)).contains("product_inventory", "on_hand_quantity", "reserved_quantity");
 
         assertThat(redisTemplate.opsForValue().get(detailKey(productId))).doesNotContain("stockQuantity", "couponIds");
-        assertThat(redisTemplate.getExpire(detailKey(productId), TimeUnit.MILLISECONDS)).isBetween(1L, 60_000L);
+        assertThat(redisTemplate.getExpire(detailKey(productId), TimeUnit.MILLISECONDS))
+            .isBetween(TimeUnit.HOURS.toMillis(23), TimeUnit.DAYS.toMillis(1));
         assertThat(redisTemplate.hasKey("product-stock:{" + productId + "}")).isFalse();
 
         assertThat(sql.capture(() -> productService.getProductDetailWithoutStock(command)))

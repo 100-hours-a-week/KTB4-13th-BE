@@ -2,7 +2,9 @@ package com.book.core.product.api.spec;
 
 import com.book.core.product.api.response.ProductCouponPriceResponse;
 import com.book.core.product.api.response.ProductDetailResponse;
+import com.book.core.product.api.response.ProductDetailWithoutStockResponse;
 import com.book.core.product.api.response.ProductListResponse;
+import com.book.core.product.api.response.ProductStockResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -26,6 +28,20 @@ public interface ProductControllerSpec {
         @ApiResponse(responseCode = "400", description = "요청이 올바르지 않음"), @ApiResponse(responseCode = "404", description = "상품을 찾을 수 없음"),
         @ApiResponse(responseCode = "500", description = "알 수 없는 오류")})
     ResponseEntity<com.book.common.response.ApiResponse<ProductDetailResponse>> getProductDetail(
+        @Parameter(in = ParameterIn.PATH, required = true, example = "1") @Positive @PathVariable("productId") final Long productId
+    );
+
+    @Operation(summary = "재고를 제외한 상품 상세 조회")
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "상품 상세 조회 성공"),
+        @ApiResponse(responseCode = "404", description = "상품을 찾을 수 없음")})
+    ResponseEntity<com.book.common.response.ApiResponse<ProductDetailWithoutStockResponse>> getProductDetailWithoutStock(
+        @Parameter(in = ParameterIn.PATH, required = true, example = "1") @Positive @PathVariable("productId") final Long productId
+    );
+
+    @Operation(summary = "상품 가용 재고 조회", description = "상품과 도서의 활성 상태를 확인하고 화면 표시용 가용 수량을 반환합니다.")
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "가용 재고 조회 성공"),
+        @ApiResponse(responseCode = "404", description = "상품을 찾을 수 없음")})
+    ResponseEntity<com.book.common.response.ApiResponse<ProductStockResponse>> getProductDisplayStock(
         @Parameter(in = ParameterIn.PATH, required = true, example = "1") @Positive @PathVariable("productId") final Long productId
     );
 

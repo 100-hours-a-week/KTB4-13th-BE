@@ -1,7 +1,5 @@
 package com.book.core.product.infrastructure.cache;
 
-import com.book.common.exception.CoreException;
-import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.port.ProductDisplayCache;
 import com.book.core.product.application.result.ProductDetail;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -16,7 +14,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -27,19 +24,12 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 @RequiredArgsConstructor
-@Slf4j
 class RedisProductDisplayCache implements ProductDisplayCache {
     private static final long DETAIL_TTL_MILLIS = 60_000L;
-    private static final long NO_TTL = 0L;
+    private static final long STOCK_TTL_MILLIS = 2_000L;
     private static final long LOCAL_STOCK_TTL_MILLIS = 1_000L;
     private static final RedisScript<String> LOOKUP = RedisScript.of(new ClassPathResource("lua/display-lookup.lua"), String.class);
     private static final RedisScript<Long> STORE = RedisScript.of(new ClassPathResource("lua/display-store.lua"), Long.class);
-    private static final RedisScript<Long> INVALIDATE_STOCK = RedisScript.of("return redis.call('DEL', KEYS[1], KEYS[2])", Long.class);
-    private static final RedisScript<Long> BEGIN_INVALIDATION =
-        RedisScript.of(new ClassPathResource("lua/display-begin-invalidation.lua"), Long.class);
-    private static final RedisScript<Long> FINISH_INVALIDATION =
-        RedisScript.of(new ClassPathResource("lua/display-finish-invalidation.lua"), Long.class);
-
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
     private final Cache<Long, LocalStock> localStock = Caffeine.newBuilder().maximumSize(10_000)
@@ -90,7 +80,7 @@ class RedisProductDisplayCache implements ProductDisplayCache {
         }
         try {
             // A preceding load may have filled the key between this request's Redis lookup and registration.
-            final int quantity = getOrLoad(stockLoad.productId(), key, NO_TTL, Integer.class, loader::getAsInt);
+            final int quantity = getOrLoad(stockLoad.productId(), key, STOCK_TTL_MILLIS, Integer.class, loader::getAsInt);
             result.complete(quantity);
             return quantity;
         } catch (final RuntimeException | Error exception) {
@@ -115,39 +105,6 @@ class RedisProductDisplayCache implements ProductDisplayCache {
         }
     }
 
-    @Override
-    public void invalidateStock(final Long productId) {
-        redis.execute(INVALIDATE_STOCK, List.of(stockKey(productId), generationKey(productId)));
-        localStock.invalidate(productId);
-    }
-
-    @Override
-    public void beginInvalidation(final Long productId, final String token) {
-        try {
-            if (!Long.valueOf(1L).equals(redis.execute(BEGIN_INVALIDATION, invalidationKeys(productId), token))) {
-                throw new CoreException(ErrorCode.PRODUCT_DEACTIVATION_UNAVAILABLE);
-            }
-            localStock.invalidate(productId);
-            // Redis blocks new local fills. Let every instance's previous entry expire before commit.
-            Thread.sleep(LOCAL_STOCK_TTL_MILLIS);
-        } catch (final InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new CoreException(ErrorCode.PRODUCT_DEACTIVATION_UNAVAILABLE, exception);
-        } catch (final DataAccessException exception) {
-            log.warn("상품 표시 캐시 무효화를 시작할 수 없습니다. productId={}", productId, exception);
-            throw new CoreException(ErrorCode.PRODUCT_DEACTIVATION_UNAVAILABLE, exception);
-        }
-    }
-
-    @Override
-    public void finishInvalidation(final Long productId, final String token) {
-        try {
-            redis.execute(FINISH_INVALIDATION, invalidationKeys(productId), token);
-        } catch (final DataAccessException exception) {
-            log.warn("상품 표시 캐시의 무효화 상태를 해제할 수 없습니다. productId={}", productId, exception);
-        }
-    }
-
     private <T> T getOrLoad(
         final Long productId,
         final String valueKey,
@@ -169,15 +126,11 @@ class RedisProductDisplayCache implements ProductDisplayCache {
         final long started = System.nanoTime();
         final T value = loader.get();
         final long remaining = ttlMillis - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-        if (lookup != null && (ttlMillis == NO_TTL || remaining > 0)) {
+        if (lookup != null && remaining > 0) {
             try {
                 final String generation = lookup.substring(1);
                 final String payload = mapper.writeValueAsString(value);
-                if (ttlMillis == NO_TTL) {
-                    redis.execute(STORE, keys, generation, payload);
-                } else {
-                    redis.execute(STORE, keys, generation, payload, Long.toString(remaining));
-                }
+                redis.execute(STORE, keys, generation, payload, Long.toString(remaining));
             } catch (final DataAccessException | JacksonException exception) {
                 // The value was already read from MySQL.
             }
@@ -186,15 +139,11 @@ class RedisProductDisplayCache implements ProductDisplayCache {
     }
 
     private List<String> cacheKeys(final Long productId, final String key) {
-        return List.of(key, generationKey(productId), invalidatorsKey(productId));
+        return List.of(key, generationKey(productId));
     }
 
     private String lookup(final List<String> keys) {
         return redis.execute(LOOKUP, keys, UUID.randomUUID().toString(), Long.toString(DETAIL_TTL_MILLIS));
-    }
-
-    private List<String> invalidationKeys(final Long productId) {
-        return List.of(invalidatorsKey(productId), generationKey(productId), detailKey(productId), stockKey(productId));
     }
 
     private String detailKey(final Long productId) {
@@ -207,10 +156,6 @@ class RedisProductDisplayCache implements ProductDisplayCache {
 
     private String generationKey(final Long productId) {
         return "product-cache-generation:{" + productId + "}";
-    }
-
-    private String invalidatorsKey(final Long productId) {
-        return "product-cache-invalidators:{" + productId + "}";
     }
 
     private record LocalStock(int quantity, long started) {

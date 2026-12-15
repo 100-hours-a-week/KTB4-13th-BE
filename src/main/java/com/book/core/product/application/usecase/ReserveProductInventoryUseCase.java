@@ -5,7 +5,6 @@ import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
 import com.book.core.product.application.port.ProductInventoryRepositoryPort;
-import com.book.core.product.application.port.ProductStockInvalidationRepositoryPort;
 import com.book.core.product.domain.ProductInventory;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -16,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ReserveProductInventoryUseCase {
     private final ProductInventoryRepositoryPort inventoryRepository;
-    private final ProductStockInvalidationRepositoryPort invalidations;
 
     @Transactional
     public Map<Long, Integer> execute(final ProductQuantitiesCommand command) {
@@ -29,7 +27,6 @@ public class ReserveProductInventoryUseCase {
             if (ProductInventory.entersLowStock(availableQuantity + quantity, availableQuantity)) {
                 lowStockQuantitiesByProductId.put(productId, availableQuantity);
             }
-            invalidations.enqueue(productId);
         });
         return lowStockQuantitiesByProductId;
     }

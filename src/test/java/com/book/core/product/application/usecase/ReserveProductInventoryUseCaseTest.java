@@ -2,15 +2,12 @@ package com.book.core.product.application.usecase;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
 import com.book.core.product.application.port.ProductInventoryRepositoryPort;
-import com.book.core.product.application.port.ProductStockInvalidationRepositoryPort;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -23,8 +20,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class ReserveProductInventoryUseCaseTest {
     @Mock
     ProductInventoryRepositoryPort inventoryRepository;
-    @Mock
-    ProductStockInvalidationRepositoryPort invalidations;
     @InjectMocks
     ReserveProductInventoryUseCase useCase;
 
@@ -39,8 +34,6 @@ class ReserveProductInventoryUseCaseTest {
         when(inventoryRepository.availableQuantity(11L)).thenReturn(2);
 
         assertThat(useCase.execute(new ProductQuantitiesCommand(quantities))).containsExactly(Map.entry(10L, 3));
-        verify(invalidations).enqueue(10L);
-        verify(invalidations).enqueue(11L);
     }
 
     @Test
@@ -49,6 +42,5 @@ class ReserveProductInventoryUseCaseTest {
 
         assertThatThrownBy(() -> useCase.execute(new ProductQuantitiesCommand(Map.of(10L, 6)))).isInstanceOfSatisfying(CoreException.class,
             (final CoreException exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.INSUFFICIENT_PRODUCT_STOCK));
-        verifyNoInteractions(invalidations);
     }
 }

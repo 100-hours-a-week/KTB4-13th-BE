@@ -1,8 +1,4 @@
--- KEYS: value, generation, invalidators. ARGV: candidate generation, generation TTL, optional local TTL (ms).
-if redis.call('EXISTS', KEYS[3]) == 1 then
-    return nil
-end
-
+-- KEYS: value, generation. ARGV: candidate generation, generation TTL, optional local TTL (ms).
 local cached = redis.call('GET', KEYS[1])
 if cached then
     if ARGV[3] then

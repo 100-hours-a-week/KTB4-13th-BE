@@ -1,20 +1,16 @@
 package com.book.core.product.application.usecase;
 
 import com.book.common.annotation.UseCase;
-import com.book.common.exception.CoreException;
-import com.book.common.exception.ErrorCode;
-import com.book.core.product.application.port.ProductInventoryRepositoryPort;
+import com.book.core.product.application.port.ProductDisplayCache;
 import lombok.RequiredArgsConstructor;
-import org.springframework.transaction.annotation.Transactional;
 
 @UseCase
 @RequiredArgsConstructor
 public class GetProductDisplayStockUseCase {
-    private final ProductInventoryRepositoryPort productInventory;
+    private final ProductDisplayStockReader stockReader;
+    private final ProductDisplayCache cache;
 
-    @Transactional(readOnly = true)
     public int execute(final Long productId) {
-        return productInventory.findAvailableQuantityForActiveProduct(productId)
-            .orElseThrow(() -> new CoreException(ErrorCode.PRODUCT_NOT_FOUND));
+        return cache.getStock(productId, () -> stockReader.execute(productId));
     }
 }

@@ -8,9 +8,7 @@ import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
 import com.book.core.product.application.service.ProductService;
-import com.book.core.product.domain.ProductInventory;
 import java.sql.ResultSet;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,7 +20,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import org.awaitility.Awaitility;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -75,27 +72,7 @@ class ProductInventoryIntegrationTest {
     private JdbcTemplate jdbc;
 
     @Test
-    void 표시_재고는_별도_키를_사용하고_주문_예약은_현재_DB_재고를_검증한다() {
-        final long productId = insertProduct(10);
-        final var command = GetProductDetailCommand.of(productId);
-
-        assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(10);
-        assertThat(redisTemplate.getExpire(stockKey(productId), TimeUnit.MILLISECONDS)).isBetween(1L, 2_000L);
-        assertThat(redisTemplate.opsForValue().get(detailKey(productId))).doesNotContain("stockQuantity", "couponIds");
-        reserve.execute(quantities(productId, 3));
-
-        assertError(() -> reserve.execute(quantities(productId, 8)), ErrorCode.INSUFFICIENT_PRODUCT_STOCK);
-        awaitDisplayedStock(command, 7);
-        assertThat(redisTemplate.hasKey(detailKey(productId))).isTrue();
-    }
-
-    private void awaitDisplayedStock(final GetProductDetailCommand command, final int expected) {
-        Awaitility.await().atMost(Duration.ofSeconds(8))
-            .untilAsserted(() -> assertThat(productService.getProductDisplayStock(command)).isEqualTo(expected));
-    }
-
-    @Test
-    void 상세와_재고가_캐시에_적중하면_상품과_재고를_DB에서_조회하지_않는다() {
+    void 상품_상세만_캐싱하고_가용_재고는_MySQL에서_조회한다() {
         final long productId = insertProduct(10);
         final var command = GetProductDetailCommand.of(productId);
 
@@ -107,32 +84,20 @@ class ProductInventoryIntegrationTest {
         assertThat(miss.getFirst()).contains("products", "books").doesNotContain("product_inventory");
         assertThat(miss.get(1)).contains("product_inventory", "on_hand_quantity", "reserved_quantity");
 
-        redisTemplate.opsForValue().set(stockKey(productId), "10", Duration.ofSeconds(10));
-        assertThat(sql.capture(() -> productService.getProductDetail(command)))
-            .allSatisfy(statement -> assertThat(statement).doesNotContain("products ", "books ", "product_inventory "));
+        assertThat(redisTemplate.opsForValue().get(detailKey(productId))).doesNotContain("stockQuantity", "couponIds");
+        assertThat(redisTemplate.getExpire(detailKey(productId), TimeUnit.MILLISECONDS)).isBetween(1L, 60_000L);
+        assertThat(redisTemplate.hasKey("product-stock:{" + productId + "}")).isFalse();
+
         assertThat(sql.capture(() -> productService.getProductDetailWithoutStock(command)))
             .allSatisfy(statement -> assertThat(statement).doesNotContain("products ", "books ", "product_inventory "));
-        assertThat(sql.capture(() -> productService.getProductDisplayStock(command))).isEmpty();
-    }
-
-    @Test
-    void 재고_행이_없으면_초기_수량을_표시하고_캐시_미스_SQL로_활성_상태를_확인한다() {
-        final long productId = NEXT_ID.incrementAndGet();
-        insertBookAndProduct(productId);
-        final var command = GetProductDetailCommand.of(productId);
-
-        final var stockSql = sql
-            .capture(() -> assertThat(productService.getProductDisplayStock(command)).isEqualTo(ProductInventory.INITIAL_ON_HAND_QUANTITY));
-        assertThat(stockSql).hasSize(1).allSatisfy(statement -> assertThat(statement)
-            .contains("products", "books", "product_inventory", "reserved_quantity"));
+        final var hit = sql.capture(() -> assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(10));
+        assertThat(hit.getFirst()).contains("product_inventory", "reserved_quantity");
+        reserve.execute(quantities(productId, 3));
+        assertThat(productService.getProductDisplayStock(command)).isEqualTo(7);
     }
 
     private static String detailKey(final long productId) {
         return "product:{" + productId + "}";
-    }
-
-    private static String stockKey(final long productId) {
-        return "product-stock:{" + productId + "}";
     }
 
     @TestConfiguration(proxyBeanMethods = false)

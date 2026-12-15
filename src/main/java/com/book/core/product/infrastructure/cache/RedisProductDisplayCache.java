@@ -2,16 +2,9 @@ package com.book.core.product.infrastructure.cache;
 
 import com.book.core.product.application.port.ProductDisplayCache;
 import com.book.core.product.application.result.ProductDetail;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
-import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.ClassPathResource;
@@ -26,106 +19,27 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 class RedisProductDisplayCache implements ProductDisplayCache {
     private static final long DETAIL_TTL_MILLIS = 60_000L;
-    private static final long STOCK_TTL_MILLIS = 2_000L;
-    private static final long LOCAL_STOCK_TTL_MILLIS = 1_000L;
     private static final RedisScript<String> LOOKUP = RedisScript.of(new ClassPathResource("lua/display-lookup.lua"), String.class);
     private static final RedisScript<Long> STORE = RedisScript.of(new ClassPathResource("lua/display-store.lua"), Long.class);
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
-    private final Cache<Long, LocalStock> localStock = Caffeine.newBuilder().maximumSize(10_000)
-        .expireAfterWrite(LOCAL_STOCK_TTL_MILLIS, TimeUnit.MILLISECONDS).build();
-    private final ConcurrentMap<StockLoad, CompletableFuture<Integer>> stockLoads = new ConcurrentHashMap<>();
 
     @Override
     public ProductDetail getDetail(final Long productId, final Supplier<ProductDetail> loader) {
-        return getOrLoad(productId, detailKey(productId), DETAIL_TTL_MILLIS, ProductDetail.class, loader);
-    }
-
-    @Override
-    public int getStock(final Long productId, final IntSupplier loader) {
-        final LocalStock local = localStock.getIfPresent(productId);
-        if (local != null && local.isFresh()) {
-            return local.quantity();
-        }
-        final String key = stockKey(productId);
-        final String lookup;
-        final long started = System.nanoTime();
-        try {
-            lookup = redis.execute(LOOKUP, cacheKeys(productId, key), UUID.randomUUID().toString(), Long.toString(DETAIL_TTL_MILLIS),
-                Long.toString(LOCAL_STOCK_TTL_MILLIS));
-            if (lookup != null && lookup.startsWith("L")) {
-                final LocalStock stock = new LocalStock(mapper.readValue(lookup.substring(1), Integer.class), started);
-                if (stock.isFresh()) {
-                    localStock.put(productId, stock);
-                }
-                return stock.quantity();
-            }
-            if (lookup != null && lookup.startsWith("H")) {
-                return mapper.readValue(lookup.substring(1), Integer.class);
-            }
-        } catch (final DataAccessException | JacksonException exception) {
-            return loader.getAsInt();
-        }
-        if (lookup == null) {
-            return loader.getAsInt();
-        }
-        return loadStockOnce(new StockLoad(productId, lookup.substring(1)), key, loader);
-    }
-
-    private int loadStockOnce(final StockLoad stockLoad, final String key, final IntSupplier loader) {
-        final CompletableFuture<Integer> result = new CompletableFuture<>();
-        final CompletableFuture<Integer> inProgress = stockLoads.putIfAbsent(stockLoad, result);
-        if (inProgress != null) {
-            return awaitStock(inProgress);
-        }
-        try {
-            // A preceding load may have filled the key between this request's Redis lookup and registration.
-            final int quantity = getOrLoad(stockLoad.productId(), key, STOCK_TTL_MILLIS, Integer.class, loader::getAsInt);
-            result.complete(quantity);
-            return quantity;
-        } catch (final RuntimeException | Error exception) {
-            result.completeExceptionally(exception);
-            throw exception;
-        } finally {
-            stockLoads.remove(stockLoad, result);
-        }
-    }
-
-    private int awaitStock(final CompletableFuture<Integer> inProgress) {
-        try {
-            return inProgress.join();
-        } catch (final CompletionException exception) {
-            if (exception.getCause() instanceof final RuntimeException failure) {
-                throw failure;
-            }
-            if (exception.getCause() instanceof final Error failure) {
-                throw failure;
-            }
-            throw exception;
-        }
-    }
-
-    private <T> T getOrLoad(
-        final Long productId,
-        final String valueKey,
-        final long ttlMillis,
-        final Class<T> type,
-        final Supplier<T> loader
-    ) {
-        final List<String> keys = cacheKeys(productId, valueKey);
+        final List<String> keys = List.of(detailKey(productId), generationKey(productId));
         final String lookup;
         try {
             lookup = lookup(keys);
             if (lookup != null && lookup.startsWith("H")) {
-                return mapper.readValue(lookup.substring(1), type);
+                return mapper.readValue(lookup.substring(1), ProductDetail.class);
             }
         } catch (final DataAccessException | JacksonException exception) {
             return loader.get();
         }
 
         final long started = System.nanoTime();
-        final T value = loader.get();
-        final long remaining = ttlMillis - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        final ProductDetail value = loader.get();
+        final long remaining = DETAIL_TTL_MILLIS - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
         if (lookup != null && remaining > 0) {
             try {
                 final String generation = lookup.substring(1);
@@ -138,10 +52,6 @@ class RedisProductDisplayCache implements ProductDisplayCache {
         return value;
     }
 
-    private List<String> cacheKeys(final Long productId, final String key) {
-        return List.of(key, generationKey(productId));
-    }
-
     private String lookup(final List<String> keys) {
         return redis.execute(LOOKUP, keys, UUID.randomUUID().toString(), Long.toString(DETAIL_TTL_MILLIS));
     }
@@ -150,20 +60,7 @@ class RedisProductDisplayCache implements ProductDisplayCache {
         return "product:{" + productId + "}";
     }
 
-    private String stockKey(final Long productId) {
-        return "product-stock:{" + productId + "}";
-    }
-
     private String generationKey(final Long productId) {
         return "product-cache-generation:{" + productId + "}";
-    }
-
-    private record LocalStock(int quantity, long started) {
-        private boolean isFresh() {
-            return System.nanoTime() - started < TimeUnit.MILLISECONDS.toNanos(LOCAL_STOCK_TTL_MILLIS);
-        }
-    }
-
-    private record StockLoad(Long productId, String generation) {
     }
 }

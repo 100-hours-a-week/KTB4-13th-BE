@@ -26,10 +26,11 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 class RedisProductDisplayCache implements ProductDisplayCache {
     private static final long DETAIL_TTL_MILLIS = 60_000L;
-    private static final long STOCK_TTL_MILLIS = 2_000L;
+    private static final long NO_TTL = 0L;
     private static final long LOCAL_STOCK_TTL_MILLIS = 1_000L;
     private static final RedisScript<String> LOOKUP = RedisScript.of(new ClassPathResource("lua/display-lookup.lua"), String.class);
     private static final RedisScript<Long> STORE = RedisScript.of(new ClassPathResource("lua/display-store.lua"), Long.class);
+    private static final RedisScript<Long> INVALIDATE_STOCK = RedisScript.of("return redis.call('DEL', KEYS[1], KEYS[2])", Long.class);
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
     private final Cache<Long, LocalStock> localStock = Caffeine.newBuilder().maximumSize(10_000)
@@ -80,7 +81,7 @@ class RedisProductDisplayCache implements ProductDisplayCache {
         }
         try {
             // A preceding load may have filled the key between this request's Redis lookup and registration.
-            final int quantity = getOrLoad(stockLoad.productId(), key, STOCK_TTL_MILLIS, Integer.class, loader::getAsInt);
+            final int quantity = getOrLoad(stockLoad.productId(), key, NO_TTL, Integer.class, loader::getAsInt);
             result.complete(quantity);
             return quantity;
         } catch (final RuntimeException | Error exception) {
@@ -105,6 +106,12 @@ class RedisProductDisplayCache implements ProductDisplayCache {
         }
     }
 
+    @Override
+    public void invalidateStock(final Long productId) {
+        redis.execute(INVALIDATE_STOCK, List.of(stockKey(productId), generationKey(productId)));
+        localStock.invalidate(productId);
+    }
+
     private <T> T getOrLoad(
         final Long productId,
         final String valueKey,
@@ -126,11 +133,15 @@ class RedisProductDisplayCache implements ProductDisplayCache {
         final long started = System.nanoTime();
         final T value = loader.get();
         final long remaining = ttlMillis - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-        if (lookup != null && remaining > 0) {
+        if (lookup != null && (ttlMillis == NO_TTL || remaining > 0)) {
             try {
                 final String generation = lookup.substring(1);
                 final String payload = mapper.writeValueAsString(value);
-                redis.execute(STORE, keys, generation, payload, Long.toString(remaining));
+                if (ttlMillis == NO_TTL) {
+                    redis.execute(STORE, keys, generation, payload);
+                } else {
+                    redis.execute(STORE, keys, generation, payload, Long.toString(remaining));
+                }
             } catch (final DataAccessException | JacksonException exception) {
                 // The value was already read from MySQL.
             }

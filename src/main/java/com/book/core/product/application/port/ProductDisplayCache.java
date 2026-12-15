@@ -8,4 +8,6 @@ public interface ProductDisplayCache {
     ProductDetail getDetail(Long productId, Supplier<ProductDetail> loader);
 
     int getStock(Long productId, IntSupplier loader);
+
+    void invalidateStock(Long productId);
 }

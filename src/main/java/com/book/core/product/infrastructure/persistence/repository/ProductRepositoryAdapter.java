@@ -62,6 +62,11 @@ public class ProductRepositoryAdapter implements ProductRepositoryPort, CartChan
     }
 
     @Override
+    public Optional<Long> findProductIdByBookId(final Long bookId) {
+        return jpaRepository.findProductIdByBookId(bookId);
+    }
+
+    @Override
     public Optional<Product> findActiveByBookId(final Long bookId) {
         return jpaRepository.findActiveByBookId(bookId);
     }

@@ -1,5 +1,5 @@
--- KEYS: value, generation. ARGV: observed generation, value, optional remaining TTL (ms).
-if redis.call('GET', KEYS[2]) ~= ARGV[1] then
+-- KEYS: value, generation, invalidators. ARGV: observed generation, value, optional remaining TTL (ms).
+if redis.call('EXISTS', KEYS[3]) == 1 or redis.call('GET', KEYS[2]) ~= ARGV[1] then
     return 0
 end
 

@@ -56,11 +56,11 @@ class ProductController implements ProductControllerSpec {
 
     @Override
     @GetMapping("/api/v1/products/{productId}/stock")
-    public ResponseEntity<ApiResponse<ProductStockResponse>> getProductDisplayStock(
+    public ResponseEntity<ApiResponse<ProductStockResponse>> getProductStock(
         @Positive @PathVariable("productId") final Long productId
     ) {
         final GetProductDetailCommand command = commandConverter.toGetProductDetailCommand(productId);
-        final ProductStockResponse response = new ProductStockResponse(productId, productService.getProductDisplayStock(command));
+        final ProductStockResponse response = new ProductStockResponse(productId, productService.getProductStock(command));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(response));
     }
 

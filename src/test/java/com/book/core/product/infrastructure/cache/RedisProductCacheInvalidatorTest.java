@@ -26,10 +26,10 @@ class RedisProductCacheInvalidatorTest {
     }
 
     @Test
-    void Redis_삭제에_실패하면_비활성화_불가_오류로_바꾼다() {
+    void Redis_삭제에_실패하면_캐시_정리_불가_오류로_바꾼다() {
         when(redis.delete(anyCollection())).thenThrow(new RedisConnectionFailureException("연결 실패"));
 
         assertThatThrownBy(() -> invalidator.invalidate(20L)).isInstanceOfSatisfying(CoreException.class,
-            (final CoreException exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.PRODUCT_DEACTIVATION_UNAVAILABLE));
+            (final CoreException exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.PRODUCT_CACHE_UNAVAILABLE));
     }
 }

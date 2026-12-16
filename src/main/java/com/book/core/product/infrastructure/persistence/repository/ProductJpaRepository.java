@@ -42,9 +42,6 @@ interface ProductJpaRepository extends JpaRepository<Product, Long> {
             """)
     Optional<ProductDetail> findActiveDetail(@Param("productId") Long productId);
 
-    @Query("select product.id from Product product where product.book.id = :bookId")
-    Optional<Long> findProductIdByBookId(@Param("bookId") Long bookId);
-
     @Query("""
             select product
             from Product product

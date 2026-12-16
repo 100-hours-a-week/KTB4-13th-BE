@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
-import com.book.core.book.application.command.DeactivateBookCommand;
 import com.book.core.product.application.command.DeactivateProductCommand;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
@@ -14,7 +13,6 @@ import com.book.core.product.application.port.ProductDetailRepositoryPort;
 import com.book.core.product.application.port.ProductInventoryRepositoryPort;
 import com.book.core.product.application.port.ProductStockCache;
 import com.book.core.product.application.result.ProductDetail;
-import com.book.core.product.application.service.ProductAdminService;
 import com.book.core.product.application.service.ProductService;
 import com.book.core.product.domain.ProductInventory;
 import java.sql.ResultSet;
@@ -65,8 +63,6 @@ class ProductInventoryIntegrationTest {
     static final GenericContainer<?> redis = new GenericContainer<>("redis:8.0").withExposedPorts(6379);
     @Autowired
     private ProductService productService;
-    @Autowired
-    private ProductAdminService productAdminService;
     @Autowired
     private ProductDetailCache detailCache;
     @Autowired
@@ -173,28 +169,8 @@ class ProductInventoryIntegrationTest {
         productService.getProductDetail(detail);
         redisTemplate.opsForValue().set(stockKey(productId), "10", Duration.ofMinutes(1));
 
-        productAdminService.deactivateProduct(deactivate);
-        productAdminService.deactivateProduct(deactivate);
-
-        assertThat(redisTemplate.hasKey(detailKey(productId))).isFalse();
-        assertThat(redisTemplate.hasKey(stockKey(productId))).isFalse();
-        assertError(() -> productService.getProductDetail(detail), ErrorCode.PRODUCT_NOT_FOUND);
-        assertError(() -> productService.getProductDetailWithoutStock(detail), ErrorCode.PRODUCT_NOT_FOUND);
-        assertError(() -> productService.getProductStock(detail), ErrorCode.PRODUCT_NOT_FOUND);
-    }
-
-    @Test
-    void 관리자가_도서를_비활성화하면_연결_상품의_두_캐시를_비우고_조회에서_숨긴다() {
-        final long productId = NEXT_ID.incrementAndGet();
-        final long bookId = NEXT_ID.incrementAndGet();
-        insertBookAndProduct(productId, bookId);
-        final GetProductDetailCommand detail = GetProductDetailCommand.of(productId);
-        final DeactivateBookCommand deactivate = new DeactivateBookCommand(bookId);
-        productService.getProductDetail(detail);
-        redisTemplate.opsForValue().set(stockKey(productId), "20", Duration.ofMinutes(1));
-
-        productAdminService.deactivateBook(deactivate);
-        productAdminService.deactivateBook(deactivate);
+        productService.deactivateProduct(deactivate);
+        productService.deactivateProduct(deactivate);
 
         assertThat(redisTemplate.hasKey(detailKey(productId))).isFalse();
         assertThat(redisTemplate.hasKey(stockKey(productId))).isFalse();
@@ -219,7 +195,7 @@ class ProductInventoryIntegrationTest {
             }));
             try {
                 assertThat(loaded.await(5, TimeUnit.SECONDS)).isTrue();
-                productAdminService.deactivateProduct(new DeactivateProductCommand(productId));
+                productService.deactivateProduct(new DeactivateProductCommand(productId));
                 assertError(() -> productService.getProductDetailWithoutStock(detail), ErrorCode.PRODUCT_NOT_FOUND);
             } finally {
                 resume.countDown();
@@ -246,7 +222,7 @@ class ProductInventoryIntegrationTest {
             }));
             try {
                 await(loaded);
-                productAdminService.deactivateProduct(new DeactivateProductCommand(productId));
+                productService.deactivateProduct(new DeactivateProductCommand(productId));
                 final Future<?> nextRead = executor.submit(
                     () -> assertError(() -> productService.getProductStock(command), ErrorCode.PRODUCT_NOT_FOUND));
                 nextRead.get(2, TimeUnit.SECONDS);
@@ -422,18 +398,14 @@ class ProductInventoryIntegrationTest {
     }
 
     private void insertBookAndProduct(final long productId) {
-        insertBookAndProduct(productId, productId);
-    }
-
-    private void insertBookAndProduct(final long productId, final long bookId) {
         jdbc.update("""
             INSERT INTO books (id, title, author, publisher, category, published_at)
             VALUES (?, '책', '작가', '출판사', '소설', '2026-01-01')
-            """, bookId);
+            """, productId);
         jdbc.update("""
             INSERT INTO products (id, book_id, name, sale_price, discounted_price, cost_price)
             VALUES (?, ?, '상품', 20000, 18000, 10000)
-            """, productId, bookId);
+            """, productId, productId);
     }
 
     private List<Integer> inventory(final long productId) {

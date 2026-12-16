@@ -26,7 +26,7 @@ class RedisProductCacheInvalidator implements ProductCacheInvalidator {
             final String cause = exception.getClass().getSimpleName();
             log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)
                 .log("[PRODUCT] 상품 캐시 삭제에 실패했습니다. productId={}, cause={}", productId, cause);
-            throw new CoreException(ErrorCode.PRODUCT_DEACTIVATION_UNAVAILABLE, exception);
+            throw new CoreException(ErrorCode.PRODUCT_CACHE_UNAVAILABLE, exception);
         }
     }
 }

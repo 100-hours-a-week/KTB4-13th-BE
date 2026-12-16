@@ -5,6 +5,4 @@ import java.util.Optional;
 
 public interface ProductDetailRepositoryPort {
     Optional<ProductDetail> findActiveDetail(final Long productId);
-
-    Optional<Long> findProductIdByBookId(final Long bookId);
 }

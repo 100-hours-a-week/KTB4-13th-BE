@@ -48,7 +48,7 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/admin-api/v1/coupons/issuance-dlt/replay")
                 .access((authentication, context) -> new AuthorizationDecision(
                     authentication.get() instanceof JwtAuthenticationToken token && couponAdminUserIds.contains(token.getName())))
-                .requestMatchers(HttpMethod.DELETE, "/admin-api/v1/products/*", "/admin-api/v1/books/*")
+                .requestMatchers(HttpMethod.DELETE, "/admin-api/v1/products/*")
                 .access((authentication, context) -> new AuthorizationDecision(
                     authentication.get() instanceof JwtAuthenticationToken token && productAdminUserIds.contains(token.getName())))
                 .anyRequest().authenticated())

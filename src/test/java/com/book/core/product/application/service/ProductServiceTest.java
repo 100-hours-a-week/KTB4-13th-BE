@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,7 +33,10 @@ import com.book.core.product.application.result.GetProductsResult;
 import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.application.usecase.GetProductDetailForDisplayUseCase;
 import com.book.core.product.application.usecase.GetProductDetailUseCase;
+import com.book.core.product.application.command.DeactivateProductCommand;
+import com.book.core.product.application.usecase.DeactivateProductUseCase;
 import com.book.core.product.application.usecase.GetProductStockUseCase;
+import com.book.core.product.application.usecase.InvalidateProductCacheUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.CreateProductRestockUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
@@ -48,6 +52,8 @@ class ProductServiceTest {
     private final GetProductDetailUseCase useCase = mock(GetProductDetailUseCase.class);
     private final GetProductDetailForDisplayUseCase detailReader = mock(GetProductDetailForDisplayUseCase.class);
     private final GetProductStockUseCase stockReader = mock(GetProductStockUseCase.class);
+    private final DeactivateProductUseCase deactivateProductUseCase = mock(DeactivateProductUseCase.class);
+    private final InvalidateProductCacheUseCase invalidateProductCacheUseCase = mock(InvalidateProductCacheUseCase.class);
     private final GetProductsUseCase getProductsUseCase = mock(GetProductsUseCase.class);
     private final RefreshProductPopularitySnapshotUseCase refreshProductPopularitySnapshotUseCase =
         mock(RefreshProductPopularitySnapshotUseCase.class);
@@ -58,7 +64,7 @@ class ProductServiceTest {
         couponTargetReader, couponReader, bestCouponReader, mock(GetRestockCandidatesUseCase.class),
         mock(CreateProductRestockUseCase.class),
         mock(GetReceivableRestocksUseCase.class), mock(ReceiveProductRestockUseCase.class),
-        detailReader, stockReader);
+        detailReader, stockReader, deactivateProductUseCase, invalidateProductCacheUseCase);
 
     @Test
     void 상품_상세에_관련_활성_쿠폰_ID만_연결한다() {
@@ -80,6 +86,27 @@ class ProductServiceTest {
         order.verify(stockReader).execute(20L);
         order.verify(couponTargetReader).execute(List.of(20L));
         order.verify(couponReader).execute(Set.of(10L, 11L));
+    }
+
+    @Test
+    void 상품을_비활성화한_뒤_캐시를_지운다() {
+        final DeactivateProductCommand command = new DeactivateProductCommand(20L);
+
+        productService.deactivateProduct(command);
+
+        final InOrder order = inOrder(deactivateProductUseCase, invalidateProductCacheUseCase);
+        order.verify(deactivateProductUseCase).execute(command);
+        order.verify(invalidateProductCacheUseCase).execute(20L);
+    }
+
+    @Test
+    void 비활성화에_실패하면_캐시를_지우지_않는다() {
+        final DeactivateProductCommand command = new DeactivateProductCommand(20L);
+        doThrow(new CoreException(ErrorCode.PRODUCT_NOT_FOUND)).when(deactivateProductUseCase).execute(command);
+
+        assertThatThrownBy(() -> productService.deactivateProduct(command)).isInstanceOf(CoreException.class);
+
+        verifyNoInteractions(invalidateProductCacheUseCase);
     }
 
     @Test

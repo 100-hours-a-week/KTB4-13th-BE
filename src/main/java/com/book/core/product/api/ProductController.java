@@ -10,6 +10,7 @@ import com.book.core.product.api.response.ProductDetailWithoutStockResponse;
 import com.book.core.product.api.response.ProductListResponse;
 import com.book.core.product.api.response.ProductStockResponse;
 import com.book.core.product.api.spec.ProductControllerSpec;
+import com.book.core.product.application.command.DeactivateProductCommand;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.result.ProductCouponPriceResult;
@@ -22,6 +23,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -62,6 +64,14 @@ class ProductController implements ProductControllerSpec {
         final GetProductDetailCommand command = commandConverter.toGetProductDetailCommand(productId);
         final ProductStockResponse response = new ProductStockResponse(productId, productService.getProductStock(command));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(response));
+    }
+
+    @Override
+    @DeleteMapping("/admin-api/v1/products/{productId}")
+    public ResponseEntity<Void> deactivateProduct(@Positive @PathVariable("productId") final Long productId) {
+        final DeactivateProductCommand command = commandConverter.toDeactivateProductCommand(productId);
+        productService.deactivateProduct(command);
+        return ResponseEntity.noContent().build();
     }
 
     @Override

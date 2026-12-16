@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -144,6 +145,8 @@ class ProductInventoryIntegrationTest {
         assertInactiveProduct(command);
 
         jdbc.update("UPDATE products SET deleted_at = NULL WHERE id = ?", productId);
+        assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
+        redisTemplate.delete(detailKey(productId));
         assertThat(productService.getProductDetail(command).productId()).isEqualTo(productId);
         jdbc.update("UPDATE books SET deleted_at = NOW(6) WHERE id = ?", productId);
         assertInactiveProduct(command);
@@ -190,10 +193,10 @@ class ProductInventoryIntegrationTest {
         final CountDownLatch resume = new CountDownLatch(1);
 
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            final Future<ProductDetail> pendingRead = executor.submit(() -> detailCache.getDetail(productId, () -> {
+            final Future<Optional<ProductDetail>> pendingRead = executor.submit(() -> detailCache.getDetail(productId, () -> {
                 loaded.countDown();
                 await(resume);
-                return snapshot;
+                return Optional.of(snapshot);
             }));
             try {
                 assertThat(loaded.await(5, TimeUnit.SECONDS)).isTrue();
@@ -202,10 +205,39 @@ class ProductInventoryIntegrationTest {
             } finally {
                 resume.countDown();
             }
-            assertThat(pendingRead.get(5, TimeUnit.SECONDS)).isEqualTo(snapshot);
+            assertThat(pendingRead.get(5, TimeUnit.SECONDS)).contains(snapshot);
         }
 
-        assertThat(redisTemplate.hasKey(detailKey(productId))).isFalse();
+        assertThat(redisTemplate.opsForHash().get(detailKey(productId), "value")).isEqualTo("null");
+    }
+
+    @Test
+    void 비활성화된_상품을_반복_조회해도_상품_DB는_한_번만_조회한다() {
+        final long productId = insertProduct(10);
+        final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
+        productService.deactivateProduct(new DeactivateProductCommand(productId));
+
+        final List<String> first = sql.capture(
+            () -> assertError(() -> productService.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND));
+        final List<String> second = sql.capture(
+            () -> assertError(() -> productService.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND));
+
+        assertThat(first).anySatisfy(statement -> assertThat(statement).contains("products", "books"));
+        assertThat(second).allSatisfy(statement -> assertThat(statement).doesNotContain("products ", "books "));
+        assertThat(redisTemplate.getExpire(detailKey(productId), TimeUnit.MILLISECONDS)).isBetween(1L, TimeUnit.MINUTES.toMillis(1));
+    }
+
+    @Test
+    void 등록_전에_조회한_상품_ID는_없음_캐시가_만료된_뒤에_보인다() {
+        final long productId = NEXT_ID.incrementAndGet();
+        final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
+        assertError(() -> productService.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+
+        insertBookAndProduct(productId);
+
+        assertError(() -> productService.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+        redisTemplate.delete(detailKey(productId));
+        assertThat(productService.getProductDetailWithoutStock(command).detail().productId()).isEqualTo(productId);
     }
 
     @Test

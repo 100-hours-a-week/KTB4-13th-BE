@@ -5,6 +5,7 @@ import com.book.core.product.application.result.ProductDetail;
 import jakarta.annotation.PreDestroy;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,6 +29,7 @@ class RedisProductDetailCache implements ProductDetailCache {
     private static final int MAX_RETRIES = 50;
     private static final long WAIT_BACKOFF_MS = 20L;
     private static final long LOCK_TTL_MS = 3_000L;
+    private static final long MISSING_TTL_MILLIS = TimeUnit.MINUTES.toMillis(1);
     private static final long GENERATION_TTL_MILLIS = TimeUnit.MINUTES.toMillis(1);
     @SuppressWarnings("rawtypes")
     private static final RedisScript<List> LOOKUP = RedisScript.of(new ClassPathResource("lua/product-detail-cache-lookup.lua"),
@@ -45,7 +47,7 @@ class RedisProductDetailCache implements ProductDetailCache {
     });
 
     @Override
-    public ProductDetail getDetail(final Long productId, final Supplier<ProductDetail> loader) {
+    public Optional<ProductDetail> getDetail(final Long productId, final Supplier<Optional<ProductDetail>> loader) {
         final String token = UUID.randomUUID().toString();
         for (int retry = 0; retry < MAX_RETRIES; retry++) {
             final List<String> result;
@@ -83,15 +85,15 @@ class RedisProductDetailCache implements ProductDetailCache {
         throw new IllegalStateException("상품 상세 캐시 채우기 timeout (key=" + detailKey(productId) + ")");
     }
 
-    private ProductDetail handleStaleRefresh(
+    private Optional<ProductDetail> handleStaleRefresh(
         final Long productId,
         final String rawValue,
         final String generation,
         final String token,
-        final Supplier<ProductDetail> loader
+        final Supplier<Optional<ProductDetail>> loader
     ) {
         try {
-            final ProductDetail cached = mapper.readValue(rawValue, ProductDetail.class);
+            final Optional<ProductDetail> cached = Optional.ofNullable(mapper.readValue(rawValue, ProductDetail.class));
             refreshInBackground(productId, generation, token, loader);
             return cached;
         } catch (final JacksonException exception) {
@@ -100,15 +102,23 @@ class RedisProductDetailCache implements ProductDetailCache {
         }
     }
 
-    private ProductDetail readCached(final Long productId, final String rawValue, final Supplier<ProductDetail> loader) {
+    private Optional<ProductDetail> readCached(
+        final Long productId,
+        final String rawValue,
+        final Supplier<Optional<ProductDetail>> loader
+    ) {
         try {
-            return mapper.readValue(rawValue, ProductDetail.class);
+            return Optional.ofNullable(mapper.readValue(rawValue, ProductDetail.class));
         } catch (final JacksonException exception) {
             return handleBrokenValue(productId, exception, loader);
         }
     }
 
-    private ProductDetail handleBrokenValue(final Long productId, final JacksonException exception, final Supplier<ProductDetail> loader) {
+    private Optional<ProductDetail> handleBrokenValue(
+        final Long productId,
+        final JacksonException exception,
+        final Supplier<Optional<ProductDetail>> loader
+    ) {
         final String cause = exception.getClass().getSimpleName();
         log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)
             .log("[PRODUCT] 상품 상세 캐시 역직렬화에 실패했습니다. productId={}, cause={}", productId, cause);
@@ -120,7 +130,7 @@ class RedisProductDetailCache implements ProductDetailCache {
         final Long productId,
         final String generation,
         final String token,
-        final Supplier<ProductDetail> loader
+        final Supplier<Optional<ProductDetail>> loader
     ) {
         try {
             refreshExecutor.execute(() -> {
@@ -137,19 +147,20 @@ class RedisProductDetailCache implements ProductDetailCache {
         }
     }
 
-    private ProductDetail fillCache(
+    private Optional<ProductDetail> fillCache(
         final Long productId,
         final String generation,
         final String token,
-        final Supplier<ProductDetail> loader
+        final Supplier<Optional<ProductDetail>> loader
     ) {
         final long started = System.nanoTime();
         try {
-            final ProductDetail value = loader.get();
-            final long remaining = properties.ttlMs() - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+            final Optional<ProductDetail> value = loader.get();
+            final long ttlMillis = value.isPresent() ? properties.ttlMs() : MISSING_TTL_MILLIS;
+            final long remaining = ttlMillis - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
             if (remaining > 0) {
                 try {
-                    final String payload = mapper.writeValueAsString(value);
+                    final String payload = mapper.writeValueAsString(value.orElse(null));
                     redis.execute(STORE, List.of(detailKey(productId), generationKey(productId)), generation, payload,
                         Long.toString(Instant.now().toEpochMilli()), Long.toString(remaining));
                 } catch (final DataAccessException | JacksonException exception) {

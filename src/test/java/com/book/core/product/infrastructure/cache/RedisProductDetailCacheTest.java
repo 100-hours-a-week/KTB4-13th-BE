@@ -12,6 +12,7 @@ import com.book.core.product.application.result.ProductDetail;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,7 @@ class RedisProductDetailCacheTest {
         when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any(), any()))
             .thenReturn(List.of("HIT", "{broken"));
 
-        assertThat(cache.getDetail(20L, () -> DETAIL)).isEqualTo(DETAIL);
+        assertThat(cache.getDetail(20L, () -> Optional.of(DETAIL))).contains(DETAIL);
 
         verify(redis).delete("product:{20}");
     }
@@ -48,14 +49,14 @@ class RedisProductDetailCacheTest {
             .thenReturn(List.of("HIT", "{broken"));
         when(redis.delete("product:{20}")).thenThrow(new RedisConnectionFailureException("연결 실패"));
 
-        assertThat(cache.getDetail(20L, () -> DETAIL)).isEqualTo(DETAIL);
+        assertThat(cache.getDetail(20L, () -> Optional.of(DETAIL))).contains(DETAIL);
     }
 
     @Test
     void 형식이_손상된_캐시는_삭제하고_원본을_반환한다() {
         when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any(), any())).thenReturn(List.of("BROKEN", ""));
 
-        assertThat(cache.getDetail(20L, () -> DETAIL)).isEqualTo(DETAIL);
+        assertThat(cache.getDetail(20L, () -> Optional.of(DETAIL))).contains(DETAIL);
 
         verify(redis).delete("product:{20}");
     }
@@ -65,7 +66,7 @@ class RedisProductDetailCacheTest {
         when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any(), any()))
             .thenThrow(new RedisConnectionFailureException("연결 실패"));
 
-        assertThat(cache.getDetail(20L, () -> DETAIL)).isEqualTo(DETAIL);
+        assertThat(cache.getDetail(20L, () -> Optional.of(DETAIL))).contains(DETAIL);
     }
 
     @Test
@@ -75,7 +76,7 @@ class RedisProductDetailCacheTest {
         when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
             .thenThrow(new RedisConnectionFailureException("연결 실패"));
 
-        assertThat(cache.getDetail(20L, () -> DETAIL)).isEqualTo(DETAIL);
+        assertThat(cache.getDetail(20L, () -> Optional.of(DETAIL))).contains(DETAIL);
 
         verify(redis).execute(any(RedisScript.class), anyList(), any());
     }
@@ -85,7 +86,7 @@ class RedisProductDetailCacheTest {
         when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any(), any()))
             .thenReturn(List.of("UNKNOWN", ""));
 
-        assertThatThrownBy(() -> cache.getDetail(20L, () -> DETAIL)).isInstanceOf(IllegalStateException.class)
+        assertThatThrownBy(() -> cache.getDetail(20L, () -> Optional.of(DETAIL))).isInstanceOf(IllegalStateException.class)
             .hasMessage("예상치 못한 Lua 결과: UNKNOWN");
     }
 }

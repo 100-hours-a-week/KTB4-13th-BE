@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -62,7 +63,7 @@ class RedisProductDetailCacheIntegrationTest {
         final var firstInstance = cache();
         final var secondInstance = cache();
         final String key = detailKey(1L);
-        firstInstance.getDetail(1L, () -> DETAIL);
+        firstInstance.getDetail(1L, () -> Optional.of(DETAIL));
         redisTemplate.expire(key, Duration.ofMillis(30));
         awaitExpiry(key);
 
@@ -75,21 +76,21 @@ class RedisProductDetailCacheIntegrationTest {
                 loads.incrementAndGet();
                 ownerLoading.countDown();
                 await(finishLoad);
-                return DETAIL;
+                return Optional.of(DETAIL);
             }));
             try {
                 await(ownerLoading);
                 final var waiter = executor.submit(() -> secondInstance.getDetail(1L, () -> {
                     loads.incrementAndGet();
-                    return DETAIL;
+                    return Optional.of(DETAIL);
                 }));
                 assertThatThrownBy(() -> waiter.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
 
-                final var otherKey = executor.submit(() -> secondInstance.getDetail(2L, () -> DETAIL));
-                assertThat(otherKey.get(2, TimeUnit.SECONDS)).isEqualTo(DETAIL);
+                final var otherKey = executor.submit(() -> secondInstance.getDetail(2L, () -> Optional.of(DETAIL)));
+                assertThat(otherKey.get(2, TimeUnit.SECONDS)).contains(DETAIL);
                 finishLoad.countDown();
 
-                assertThat(List.of(owner.get(2, TimeUnit.SECONDS), waiter.get(2, TimeUnit.SECONDS))).containsOnly(DETAIL);
+                assertThat(List.of(owner.get(2, TimeUnit.SECONDS), waiter.get(2, TimeUnit.SECONDS))).containsOnly(Optional.of(DETAIL));
                 assertThat(loads).hasValue(1);
             } finally {
                 finishLoad.countDown();
@@ -101,6 +102,64 @@ class RedisProductDetailCacheIntegrationTest {
     }
 
     @Test
+    void 없는_상품은_1분_동안_원본을_다시_조회하지_않고_없음으로_답한다() {
+        final var cache = cache();
+        final var loads = new AtomicInteger();
+        try {
+            assertThat(cache.getDetail(901L, () -> {
+                loads.incrementAndGet();
+                return Optional.empty();
+            })).isEmpty();
+            assertThat(cache.getDetail(901L, () -> {
+                loads.incrementAndGet();
+                return Optional.of(DETAIL);
+            })).isEmpty();
+
+            assertThat(loads).hasValue(1);
+            assertThat(redisTemplate.opsForHash().get(detailKey(901L), "value")).isEqualTo("null");
+            assertThat(redisTemplate.getExpire(detailKey(901L), TimeUnit.MILLISECONDS)).isBetween(1L, TimeUnit.MINUTES.toMillis(1));
+        } finally {
+            cache.stopRefreshExecutor();
+        }
+    }
+
+    @Test
+    void 없는_상품의_동시_미스도_한_번만_조회하고_없음을_공유한다() throws Exception {
+        final var first = cache();
+        final var second = cache();
+        final var loads = new AtomicInteger();
+        final var ownerLoading = new CountDownLatch(1);
+        final var finishLoad = new CountDownLatch(1);
+
+        try (final var executor = Executors.newFixedThreadPool(4)) {
+            final var owner = executor.submit(() -> first.getDetail(902L, () -> {
+                loads.incrementAndGet();
+                ownerLoading.countDown();
+                await(finishLoad);
+                return Optional.empty();
+            }));
+            try {
+                await(ownerLoading);
+                final var waiter = executor.submit(() -> second.getDetail(902L, () -> {
+                    loads.incrementAndGet();
+                    return Optional.empty();
+                }));
+                assertThatThrownBy(() -> waiter.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                finishLoad.countDown();
+
+                assertThat(owner.get(2, TimeUnit.SECONDS)).isEmpty();
+                assertThat(waiter.get(2, TimeUnit.SECONDS)).isEmpty();
+                assertThat(loads).hasValue(1);
+            } finally {
+                finishLoad.countDown();
+            }
+        } finally {
+            first.stopRefreshExecutor();
+            second.stopRefreshExecutor();
+        }
+    }
+
+    @Test
     void Hash는_fresh_구간에는_로딩하지_않고_stale_동시_요청에는_한_번만_갱신한다() throws Exception {
         final var first = cache();
         final var second = cache();
@@ -108,35 +167,35 @@ class RedisProductDetailCacheIntegrationTest {
         final var loading = new CountDownLatch(1);
         final var finish = new CountDownLatch(1);
         final var loads = new AtomicInteger();
-        final Supplier<ProductDetail> loader = () -> {
+        final Supplier<Optional<ProductDetail>> loader = () -> {
             loads.incrementAndGet();
             loading.countDown();
             await(finish);
-            return UPDATED_DETAIL;
+            return Optional.of(UPDATED_DETAIL);
         };
 
         try (final var callers = Executors.newFixedThreadPool(4)) {
             final String json = JsonMapper.builder().build().writeValueAsString(DETAIL);
-            assertThat(first.getDetail(100L, () -> DETAIL)).isEqualTo(DETAIL);
+            assertThat(first.getDetail(100L, () -> Optional.of(DETAIL))).contains(DETAIL);
             assertThat(redisTemplate.opsForHash().get(key, "value")).isEqualTo(json);
             assertThat(Long.parseLong((String) redisTemplate.opsForHash().get(key, "fetchedAtMs"))).isPositive();
             assertThat(redisTemplate.getExpire(key, TimeUnit.MILLISECONDS)).isBetween(1L, 10_000L);
-            assertThat(first.getDetail(100L, loader)).isEqualTo(DETAIL);
+            assertThat(first.getDetail(100L, loader)).contains(DETAIL);
             assertThat(loads).hasValue(0);
 
             markStale(key);
 
-            assertThat(first.getDetail(100L, loader)).isEqualTo(DETAIL);
+            assertThat(first.getDetail(100L, loader)).contains(DETAIL);
             await(loading);
-            final var requests = callers.<ProductDetail>invokeAll(Collections.nCopies(8, () -> second.getDetail(100L, loader)));
+            final var requests = callers.<Optional<ProductDetail>>invokeAll(Collections.nCopies(8, () -> second.getDetail(100L, loader)));
             for (final var request : requests) {
-                assertThat(request.get()).isEqualTo(DETAIL);
+                assertThat(request.get()).contains(DETAIL);
             }
             assertThat(loads).hasValue(1);
 
             finish.countDown();
             awaitUnlock(100L);
-            assertThat(first.getDetail(100L, loader)).isEqualTo(UPDATED_DETAIL);
+            assertThat(first.getDetail(100L, loader)).contains(UPDATED_DETAIL);
             assertThat(redisTemplate.opsForHash().get(key, "value"))
                 .isEqualTo(JsonMapper.builder().build().writeValueAsString(UPDATED_DETAIL));
             assertThat(redisTemplate.opsForHash().get(key, "fetchedAtMs")).isNotEqualTo("0");
@@ -155,8 +214,9 @@ class RedisProductDetailCacheIntegrationTest {
             assertThatThrownBy(() -> cache.getDetail(3L, () -> {
                 throw failure;
             })).isSameAs(failure);
+            assertThat(redisTemplate.hasKey(detailKey(3L))).isFalse();
             assertThat(redisTemplate.hasKey(lockKey(3L))).isFalse();
-            assertThat(cache.getDetail(3L, () -> DETAIL)).isEqualTo(DETAIL);
+            assertThat(cache.getDetail(3L, () -> Optional.of(DETAIL))).contains(DETAIL);
             assertThat(redisTemplate.getExpire(detailKey(3L), TimeUnit.MILLISECONDS)).isBetween(1L, 10_000L);
         } finally {
             cache.stopRefreshExecutor();
@@ -173,8 +233,8 @@ class RedisProductDetailCacheIntegrationTest {
                 assertThat(redisTemplate.getExpire(lock, TimeUnit.MILLISECONDS)).isBetween(1L, 3_000L);
                 assertThat(redisTemplate.expire(lock, Duration.ZERO)).isTrue();
                 assertThat(redisTemplate.opsForValue().setIfAbsent(lock, "next-owner", Duration.ofSeconds(3))).isTrue();
-                return DETAIL;
-            })).isEqualTo(DETAIL);
+                return Optional.of(DETAIL);
+            })).contains(DETAIL);
             assertThat(redisTemplate.opsForHash().get(key, "value")).isEqualTo(JsonMapper.builder().build().writeValueAsString(DETAIL));
             assertThat(redisTemplate.opsForValue().get(lock)).isEqualTo("next-owner");
         } finally {
@@ -206,10 +266,10 @@ class RedisProductDetailCacheIntegrationTest {
         final String json = JsonMapper.builder().build().writeValueAsString(DETAIL);
         redisTemplate.opsForValue().set(key, json, Duration.ofSeconds(10));
         try {
-            assertThat(cache.getDetail(50L, () -> DETAIL)).isEqualTo(DETAIL);
+            assertThat(cache.getDetail(50L, () -> Optional.of(DETAIL))).contains(DETAIL);
             assertThat(redisTemplate.hasKey(key)).isFalse();
 
-            assertThat(cache.getDetail(50L, () -> DETAIL)).isEqualTo(DETAIL);
+            assertThat(cache.getDetail(50L, () -> Optional.of(DETAIL))).contains(DETAIL);
             assertThat(redisTemplate.opsForHash().get(key, "value")).isEqualTo(json);
         } finally {
             cache.stopRefreshExecutor();
@@ -223,17 +283,17 @@ class RedisProductDetailCacheIntegrationTest {
         final var refreshStarted = new CountDownLatch(1);
         final var finishRefresh = new CountDownLatch(1);
         try {
-            cache.getDetail(101L, () -> DETAIL);
+            cache.getDetail(101L, () -> Optional.of(DETAIL));
             markStale(key);
 
             assertThat(cache.getDetail(101L, () -> {
                 refreshStarted.countDown();
                 await(finishRefresh);
-                return UPDATED_DETAIL;
-            })).isEqualTo(DETAIL);
+                return Optional.of(UPDATED_DETAIL);
+            })).contains(DETAIL);
             await(refreshStarted);
 
-            redisTemplate.delete(List.of(key, "product-cache-generation:{101}"));
+            redisTemplate.delete(List.of(key, "product-cache-generation:{101}", lockKey(101L)));
             finishRefresh.countDown();
             awaitUnlock(101L);
 

@@ -20,8 +20,8 @@ class RedisProductCacheInvalidator implements ProductCacheInvalidator {
     public void invalidate(final Long productId) {
         final String id = "{" + productId + "}";
         try {
-            // 세대 키를 함께 지워 삭제 전에 조회를 시작한 요청의 저장을 막습니다.
-            redis.delete(List.of("product:" + id, "product-stock:" + id, "product-cache-generation:" + id));
+            // 세대 키와 상세 락 키를 함께 지워 삭제 전에 시작한 요청의 저장과 후속 조회 대기를 막습니다.
+            redis.delete(List.of("product:" + id, "product-stock:" + id, "product-cache-generation:" + id, "product-detail-lock:" + id));
         } catch (final DataAccessException exception) {
             final String cause = exception.getClass().getSimpleName();
             log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)

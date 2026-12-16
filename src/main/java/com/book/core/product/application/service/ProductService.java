@@ -46,8 +46,10 @@ public class ProductService {
     private final GetProductDisplayStockUseCase getProductDisplayStockUseCase;
 
     public GetProductDetailResult getProductDetail(final GetProductDetailCommand command) {
-        final var product = getProductDetailUseCase.execute(command);
-        return product.withCouponIds(getActiveCouponIds(product.productId()));
+        final Long productId = command.productId();
+        final ProductDetail detail = getProductDetailForDisplayUseCase.execute(productId);
+        final int stockQuantity = getProductDisplayStockUseCase.execute(productId);
+        return GetProductDetailResult.from(detail, stockQuantity).withCouponIds(getActiveCouponIds(productId));
     }
 
     public ProductDetailWithoutStock getProductDetailWithoutStock(final GetProductDetailCommand command) {

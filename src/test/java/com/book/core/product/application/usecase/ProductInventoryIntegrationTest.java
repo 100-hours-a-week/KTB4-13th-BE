@@ -17,20 +17,29 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 @SpringBootTest
+@Import(ProductInventoryIntegrationTest.SqlConfiguration.class)
 @ActiveProfiles({"test", "mysql-test"})
 @Testcontainers
 @Tag("integration")
@@ -40,8 +49,17 @@ class ProductInventoryIntegrationTest {
     @Container
     @ServiceConnection
     static final MySQLContainer mysql = new MySQLContainer("mysql:8.4.8");
+    @Container
+    @ServiceConnection(name = "redis")
+    static final GenericContainer<?> redis = new GenericContainer<>("redis:8.0").withExposedPorts(6379);
     @Autowired
-    private ProductService products;
+    private ProductService productService;
+    @Autowired
+    private GetProductDetailUseCase getProductDetailUseCase;
+    @Autowired
+    private DetailSqlCapture sql;
+    @Autowired
+    private StringRedisTemplate redisTemplate;
     @Autowired
     private ReserveProductInventoryUseCase reserve;
     @Autowired
@@ -54,25 +72,112 @@ class ProductInventoryIntegrationTest {
     private JdbcTemplate jdbc;
 
     @Test
+    void 상품_상세만_캐싱하고_가용_재고는_MySQL에서_조회한다() {
+        final long productId = insertProduct(10);
+        final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
+
+        final List<String> original = sql.capture(() -> getProductDetailUseCase.execute(command));
+        final List<String> miss = sql.capture(() -> productService.getProductDetail(command));
+
+        assertThat(original).hasSize(1);
+        assertThat(original.getFirst()).contains("products", "books", "product_inventory");
+        assertThat(miss.getFirst()).contains("products", "books").doesNotContain("product_inventory");
+        assertThat(miss.get(1)).contains("product_inventory", "on_hand_quantity", "reserved_quantity");
+
+        assertThat(redisTemplate.opsForValue().get(detailKey(productId))).doesNotContain("stockQuantity", "couponIds");
+        assertThat(redisTemplate.getExpire(detailKey(productId), TimeUnit.MILLISECONDS))
+            .isBetween(TimeUnit.HOURS.toMillis(23), TimeUnit.DAYS.toMillis(1));
+        assertThat(redisTemplate.hasKey("product-stock:{" + productId + "}")).isFalse();
+
+        assertThat(sql.capture(() -> productService.getProductDetailWithoutStock(command)))
+            .allSatisfy(statement -> assertThat(statement).doesNotContain("products ", "books ", "product_inventory "));
+        final List<String> hit = sql.capture(() -> assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(10));
+        assertThat(hit.getFirst()).contains("product_inventory", "reserved_quantity");
+        reserve.execute(quantities(productId, 3));
+        assertThat(productService.getProductDisplayStock(command)).isEqualTo(7);
+    }
+
+    @Test
     void 분리한_상세와_재고는_기존_가용_수량과_상품_활성_조건을_유지한다() {
         final long productId = NEXT_ID.incrementAndGet();
         insertBookAndProduct(productId);
         final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
 
-        assertThat(products.getProductDetailWithoutStock(command).detail().productId()).isEqualTo(productId);
-        assertThat(products.getProductDisplayStock(command)).isEqualTo(20);
+        assertThat(productService.getProductDetailWithoutStock(command).detail().productId()).isEqualTo(productId);
+        assertThat(productService.getProductDisplayStock(command)).isEqualTo(20);
         reserve.execute(quantities(productId, 3));
-        assertThat(products.getProductDisplayStock(command)).isEqualTo(17);
-        assertThat(products.getProductDetail(command).stockQuantity()).isEqualTo(17);
+        assertThat(productService.getProductDisplayStock(command)).isEqualTo(17);
+        assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(17);
 
         jdbc.update("UPDATE products SET deleted_at = NOW(6) WHERE id = ?", productId);
-        assertError(() -> products.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND);
-        assertError(() -> products.getProductDisplayStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+        assertInactiveProduct(command);
 
         jdbc.update("UPDATE products SET deleted_at = NULL WHERE id = ?", productId);
+        assertThat(productService.getProductDetail(command).productId()).isEqualTo(productId);
         jdbc.update("UPDATE books SET deleted_at = NOW(6) WHERE id = ?", productId);
-        assertError(() -> products.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND);
-        assertError(() -> products.getProductDisplayStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+        assertInactiveProduct(command);
+    }
+
+    @Test
+    void 읽지_못하는_상세_캐시는_삭제하고_다음_조회에서_다시_저장한다() {
+        final long productId = insertProduct(10);
+        final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
+        redisTemplate.opsForValue().set(detailKey(productId), "{broken");
+
+        assertThat(productService.getProductDetailWithoutStock(command).detail().productId()).isEqualTo(productId);
+        assertThat(redisTemplate.hasKey(detailKey(productId))).isFalse();
+
+        assertThat(productService.getProductDetailWithoutStock(command).detail().productId()).isEqualTo(productId);
+        assertThat(redisTemplate.opsForValue().get(detailKey(productId))).contains("\"productId\":" + productId);
+    }
+
+    private void assertInactiveProduct(final GetProductDetailCommand command) {
+        assertThat(redisTemplate.hasKey(detailKey(command.productId()))).isTrue();
+        assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
+        assertError(() -> productService.getProductDisplayStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+        redisTemplate.delete(detailKey(command.productId()));
+        assertError(() -> productService.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+    }
+
+    private static String detailKey(final long productId) {
+        return "product:{" + productId + "}";
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class SqlConfiguration {
+        @Bean
+        DetailSqlCapture detailSqlCapture() {
+            return new DetailSqlCapture();
+        }
+
+        @Bean
+        HibernatePropertiesCustomizer statementInspector(final DetailSqlCapture capture) {
+            return properties -> properties.put("hibernate.session_factory.statement_inspector", capture);
+        }
+    }
+
+    private static final class DetailSqlCapture implements StatementInspector {
+        private final ThreadLocal<List<String>> statements = new ThreadLocal<>();
+
+        List<String> capture(final Runnable read) {
+            final List<String> captured = new ArrayList<>();
+            statements.set(captured);
+            try {
+                read.run();
+                return captured;
+            } finally {
+                statements.remove();
+            }
+        }
+
+        @Override
+        public String inspect(final String statement) {
+            final List<String> captured = statements.get();
+            if (captured != null) {
+                captured.add(statement);
+            }
+            return statement;
+        }
     }
 
     @Test

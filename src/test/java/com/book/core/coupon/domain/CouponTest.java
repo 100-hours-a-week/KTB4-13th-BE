@@ -51,6 +51,14 @@ class CouponTest {
         assertThatThrownBy(() -> newCoupon(CouponType.PERCENT_RATE, "0.10", new BigDecimal("1000.50"))).isInstanceOf(CoreException.class);
     }
 
+    @Test
+    void 정액과_할인_없는_쿠폰은_최대_할인_금액을_적용하지_않는다() {
+        assertThat(CouponType.FIXED_AMOUNT.discountAmount(new BigDecimal("3000"), new BigDecimal("18000"), new BigDecimal("1000")))
+            .isEqualByComparingTo("3000");
+        assertThat(CouponType.NONE.discountAmount(new BigDecimal("3000"), new BigDecimal("18000"), new BigDecimal("1000")))
+            .isEqualByComparingTo("0");
+    }
+
     private Coupon percentCoupon(final String maxDiscountAmount) {
         return new Coupon(1L, "쿠폰", CouponType.PERCENT_RATE, new BigDecimal("0.10"), 1L, BigDecimal.ZERO, new BigDecimal(maxDiscountAmount),
             now.plusDays(7), 100, 0, now.minusDays(1));

@@ -39,7 +39,7 @@ class RedisProductStockCache implements ProductStockCache {
     @Override
     public int getStock(final Long productId, final IntSupplier loader) {
         final LocalStock local = localStock.getIfPresent(productId);
-        if (local != null && local.isFresh()) {
+        if (local != null && local.isFresh(LOCAL_STOCK_TTL_MILLIS)) {
             return local.quantity();
         }
         final String lookup;
@@ -49,7 +49,7 @@ class RedisProductStockCache implements ProductStockCache {
             if (lookup != null && !lookup.startsWith("M")) {
                 final int quantity = readQuantity(lookup);
                 final LocalStock stock = new LocalStock(quantity, started);
-                if (lookup.startsWith("L") && stock.isFresh()) {
+                if (lookup.startsWith("L") && stock.isFresh(LOCAL_STOCK_TTL_MILLIS)) {
                     localStock.put(productId, stock);
                 }
                 return quantity;
@@ -164,14 +164,5 @@ class RedisProductStockCache implements ProductStockCache {
 
     private String stockKey(final Long productId) {
         return "product-stock:{" + productId + "}";
-    }
-
-    private record LocalStock(int quantity, long started) {
-        private boolean isFresh() {
-            return System.nanoTime() - started < TimeUnit.MILLISECONDS.toNanos(LOCAL_STOCK_TTL_MILLIS);
-        }
-    }
-
-    private record StockLoad(Long productId, String generation) {
     }
 }

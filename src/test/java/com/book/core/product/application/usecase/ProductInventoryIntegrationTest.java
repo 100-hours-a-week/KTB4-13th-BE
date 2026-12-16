@@ -11,6 +11,7 @@ import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
 import com.book.core.product.application.port.ProductDetailCache;
 import com.book.core.product.application.port.ProductDetailRepositoryPort;
+import com.book.core.product.application.port.ProductInventoryRepositoryPort;
 import com.book.core.product.application.port.ProductStockCache;
 import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.application.service.ProductAdminService;
@@ -76,7 +77,7 @@ class ProductInventoryIntegrationTest {
     @Autowired
     private ProductDetailRepositoryPort productRepository;
     @Autowired
-    private ProductDisplayStockReader stockReader;
+    private ProductInventoryRepositoryPort inventoryRepository;
     @Autowired
     private DetailSqlCapture sql;
     @Autowired
@@ -173,7 +174,7 @@ class ProductInventoryIntegrationTest {
 
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final Future<Integer> pendingRead = executor.submit(() -> stockCache.getStock(productId, () -> {
-                final int quantity = stockReader.execute(productId);
+                final int quantity = inventoryRepository.findAvailableQuantityForActiveProduct(productId).orElseThrow();
                 loaded.countDown();
                 await(resume);
                 return quantity;
@@ -267,7 +268,7 @@ class ProductInventoryIntegrationTest {
 
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final Future<Integer> pendingRead = executor.submit(() -> stockCache.getStock(productId, () -> {
-                final int quantity = stockReader.execute(productId);
+                final int quantity = inventoryRepository.findAvailableQuantityForActiveProduct(productId).orElseThrow();
                 loaded.countDown();
                 await(resume);
                 return quantity;

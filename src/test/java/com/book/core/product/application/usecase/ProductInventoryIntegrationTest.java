@@ -74,10 +74,10 @@ class ProductInventoryIntegrationTest {
     @Test
     void 상품_상세만_캐싱하고_가용_재고는_MySQL에서_조회한다() {
         final long productId = insertProduct(10);
-        final var command = GetProductDetailCommand.of(productId);
+        final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
 
-        final var original = sql.capture(() -> getProductDetailUseCase.execute(command));
-        final var miss = sql.capture(() -> productService.getProductDetail(command));
+        final List<String> original = sql.capture(() -> getProductDetailUseCase.execute(command));
+        final List<String> miss = sql.capture(() -> productService.getProductDetail(command));
 
         assertThat(original).hasSize(1);
         assertThat(original.getFirst()).contains("products", "books", "product_inventory");
@@ -91,7 +91,7 @@ class ProductInventoryIntegrationTest {
 
         assertThat(sql.capture(() -> productService.getProductDetailWithoutStock(command)))
             .allSatisfy(statement -> assertThat(statement).doesNotContain("products ", "books ", "product_inventory "));
-        final var hit = sql.capture(() -> assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(10));
+        final List<String> hit = sql.capture(() -> assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(10));
         assertThat(hit.getFirst()).contains("product_inventory", "reserved_quantity");
         reserve.execute(quantities(productId, 3));
         assertThat(productService.getProductDisplayStock(command)).isEqualTo(7);
@@ -130,7 +130,7 @@ class ProductInventoryIntegrationTest {
 
         @Override
         public String inspect(final String statement) {
-            final var captured = statements.get();
+            final List<String> captured = statements.get();
             if (captured != null) {
                 captured.add(statement);
             }

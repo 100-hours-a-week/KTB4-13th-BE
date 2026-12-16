@@ -1,5 +1,6 @@
 package com.book.core.product.application.result;
 
+import com.book.core.book.domain.Book;
 import com.book.core.product.domain.Product;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -9,9 +10,10 @@ public record GetProductDetailResult(Long productId, String itemName, String thu
     LocalDate publishedAt, String category, String description, BigDecimal salePrice, BigDecimal discountedPrice, Long reviewCount,
     BigDecimal reviewRate, Integer stockQuantity, List<Long> couponIds) {
     public static GetProductDetailResult from(final Product product) {
-        final var book = product.book();
-        final var detail = new ProductDetail(product.id(), product.name(), product.thumbnailUrl(), book.author(), book.publisher(),
-            book.publishedAt(), book.category(), book.description(), product.salePrice(), product.discountedPrice());
+        final Book book = product.book();
+        final ProductDetail detail =
+            new ProductDetail(product.id(), product.name(), product.thumbnailUrl(), book.author(), book.publisher(),
+                book.publishedAt(), book.category(), book.description(), product.salePrice(), product.discountedPrice());
         return from(detail, product.stockQuantity());
     }
 

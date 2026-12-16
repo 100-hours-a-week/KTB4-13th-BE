@@ -23,7 +23,7 @@ public class GetProductDetailForDisplayUseCase {
     }
 
     private ProductDetail loadProductDetail(final Long productId) {
-        final var transaction = new TransactionTemplate(transactionManager);
+        final TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         transaction.setReadOnly(true);
         return transaction.execute((final TransactionStatus status) -> productRepository.findActiveDetail(productId)
             .orElseThrow(() -> new CoreException(ErrorCode.PRODUCT_NOT_FOUND)));

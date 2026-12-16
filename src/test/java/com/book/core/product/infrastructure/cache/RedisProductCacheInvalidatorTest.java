@@ -22,7 +22,7 @@ class RedisProductCacheInvalidatorTest {
     void 상세_재고_세대_키를_한_번에_지운다() {
         invalidator.invalidate(20L);
 
-        verify(redis).delete(List.of("product:{20}", "product-stock:{20}", "product-cache-generation:{20}"));
+        verify(redis).delete(List.of("product:{20}", "product-stock:{20}", "product-cache-generation:{20}", "product-detail-lock:{20}"));
     }
 
     @Test

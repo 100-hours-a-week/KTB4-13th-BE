@@ -11,16 +11,10 @@ import static org.mockito.Mockito.when;
 import com.book.core.product.application.result.ProductDetail;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -31,11 +25,18 @@ class RedisProductDetailCacheTest {
     private static final ProductDetail DETAIL = new ProductDetail(20L, "상품", null, "작가", "출판사", LocalDate.of(2026, 1, 1), "소설", null,
         BigDecimal.TEN, BigDecimal.ONE);
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
-    private final RedisProductDetailCache cache = new RedisProductDetailCache(redis, JsonMapper.builder().build());
+    private final RedisProductDetailCache cache = new RedisProductDetailCache(redis, JsonMapper.builder().build(),
+        new ProductDetailCacheProperties(TimeUnit.DAYS.toMillis(1), TimeUnit.HOURS.toMillis(23)));
+
+    @AfterEach
+    void tearDown() {
+        cache.stopRefreshExecutor();
+    }
 
     @Test
     void 캐시_값을_읽지_못하면_키를_삭제하고_원본을_반환한다() {
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any())).thenReturn("H{broken");
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(List.of("HIT", "{broken"));
 
         assertThat(cache.getDetail(20L, () -> Optional.of(DETAIL))).contains(DETAIL);
 
@@ -44,153 +45,48 @@ class RedisProductDetailCacheTest {
 
     @Test
     void 읽지_못한_키의_삭제에_실패해도_원본을_반환한다() {
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any())).thenReturn("H{broken");
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(List.of("HIT", "{broken"));
         when(redis.delete("product:{20}")).thenThrow(new RedisConnectionFailureException("연결 실패"));
 
         assertThat(cache.getDetail(20L, () -> Optional.of(DETAIL))).contains(DETAIL);
     }
 
     @Test
-    void Redis_조회에_실패하면_원본을_반환한다() {
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any())).thenThrow(new RedisConnectionFailureException("연결 실패"));
+    void 형식이_손상된_캐시는_삭제하고_원본을_반환한다() {
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any(), any())).thenReturn(List.of("BROKEN", ""));
 
         assertThat(cache.getDetail(20L, () -> Optional.of(DETAIL))).contains(DETAIL);
+
+        verify(redis).delete("product:{20}");
     }
 
     @Test
-    void Redis_저장에_실패해도_원본을_반환한다() {
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any())).thenReturn("Mgeneration");
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any()))
+    void Redis_조회에_실패하면_원본을_반환한다() {
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any(), any()))
             .thenThrow(new RedisConnectionFailureException("연결 실패"));
 
         assertThat(cache.getDetail(20L, () -> Optional.of(DETAIL))).contains(DETAIL);
     }
 
     @Test
-    void 같은_상품의_동시_캐시_미스는_원본을_한_번만_조회한다() throws Exception {
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any())).thenReturn("Mgeneration");
-        final AtomicInteger loads = new AtomicInteger();
-        final CountDownLatch loading = new CountDownLatch(1);
-        final CountDownLatch finish = new CountDownLatch(1);
-        try (final ExecutorService executor = Executors.newFixedThreadPool(2)) {
-            final Future<Optional<ProductDetail>> first = executor.submit(() -> cache.getDetail(20L, () -> {
-                loads.incrementAndGet();
-                loading.countDown();
-                await(finish);
-                return Optional.of(DETAIL);
-            }));
-            assertThat(loading.await(5, TimeUnit.SECONDS)).isTrue();
-            final Thread[] waiting = new Thread[1];
-            final CountDownLatch started = new CountDownLatch(1);
-            final Future<Optional<ProductDetail>> second = executor.submit(() -> {
-                waiting[0] = Thread.currentThread();
-                started.countDown();
-                return cache.getDetail(20L, () -> {
-                    loads.incrementAndGet();
-                    return Optional.of(DETAIL);
-                });
-            });
-            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
-            Awaitility.await().until(() -> waiting[0].getState() == Thread.State.TIMED_WAITING);
-            finish.countDown();
+    void Redis_저장에_실패해도_원본을_반환하고_락을_해제한다() {
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(List.of("LOAD", "generation"));
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+            .thenThrow(new RedisConnectionFailureException("연결 실패"));
 
-            assertThat(first.get(5, TimeUnit.SECONDS)).contains(DETAIL);
-            assertThat(second.get(5, TimeUnit.SECONDS)).contains(DETAIL);
-        } finally {
-            finish.countDown();
-        }
-        assertThat(loads).hasValue(1);
+        assertThat(cache.getDetail(20L, () -> Optional.of(DETAIL))).contains(DETAIL);
+
+        verify(redis).execute(any(RedisScript.class), anyList(), any());
     }
 
     @Test
-    void 원본_조회가_실패하면_대기자에게_예외를_전파하고_다음_요청은_다시_조회한다() throws Exception {
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any())).thenReturn("Mgeneration");
-        final AtomicInteger loads = new AtomicInteger();
-        final CountDownLatch loading = new CountDownLatch(1);
-        final CountDownLatch finish = new CountDownLatch(1);
-        try (final ExecutorService executor = Executors.newFixedThreadPool(2)) {
-            final Future<Optional<ProductDetail>> first = executor.submit(() -> cache.getDetail(20L, () -> {
-                loads.incrementAndGet();
-                loading.countDown();
-                await(finish);
-                throw new IllegalStateException("DB 오류");
-            }));
-            assertThat(loading.await(5, TimeUnit.SECONDS)).isTrue();
-            final Thread[] waiting = new Thread[1];
-            final CountDownLatch started = new CountDownLatch(1);
-            final Future<Optional<ProductDetail>> second = executor.submit(() -> {
-                waiting[0] = Thread.currentThread();
-                started.countDown();
-                return cache.getDetail(20L, () -> {
-                    loads.incrementAndGet();
-                    return Optional.of(DETAIL);
-                });
-            });
-            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
-            Awaitility.await().until(() -> waiting[0].getState() == Thread.State.TIMED_WAITING);
-            finish.countDown();
+    void 예상하지_못한_상태가_오면_예외를_던진다() {
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(List.of("UNKNOWN", ""));
 
-            assertThatThrownBy(() -> first.get(5, TimeUnit.SECONDS))
-                .isInstanceOf(ExecutionException.class)
-                .hasCauseInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> second.get(5, TimeUnit.SECONDS))
-                .isInstanceOf(ExecutionException.class)
-                .hasCauseInstanceOf(IllegalStateException.class);
-        } finally {
-            finish.countDown();
-        }
-
-        assertThat(loads).hasValue(1);
-        assertThat(cache.getDetail(20L, () -> {
-            loads.incrementAndGet();
-            return Optional.of(DETAIL);
-        })).contains(DETAIL);
-        assertThat(loads).hasValue(2);
-    }
-
-    @Test
-    void 세대가_바뀐_동시_미스는_기존_로드에_합류하지_않고_새로_조회한다() throws Exception {
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any()))
-            .thenReturn("Mgen-1", "Mgen-1", "Mgen-2", "Mgen-2");
-        final AtomicInteger loads = new AtomicInteger();
-        final CountDownLatch loading = new CountDownLatch(1);
-        final CountDownLatch finish = new CountDownLatch(1);
-        try (final ExecutorService executor = Executors.newFixedThreadPool(2)) {
-            final Future<Optional<ProductDetail>> first = executor.submit(() -> cache.getDetail(20L, () -> {
-                loads.incrementAndGet();
-                loading.countDown();
-                await(finish);
-                return Optional.of(DETAIL);
-            }));
-            assertThat(loading.await(5, TimeUnit.SECONDS)).isTrue();
-
-            final Optional<ProductDetail> nextGeneration = cache.getDetail(20L, () -> {
-                loads.incrementAndGet();
-                return Optional.empty();
-            });
-            assertThat(nextGeneration).isEmpty();
-            finish.countDown();
-
-            assertThat(first.get(5, TimeUnit.SECONDS)).contains(DETAIL);
-        } finally {
-            finish.countDown();
-        }
-        assertThat(loads).hasValue(2);
-    }
-
-    @Test
-    void 로드_대기_시간이_초과하면_원본을_직접_조회한다() {
-        final CompletableFuture<Optional<ProductDetail>> stuck = new CompletableFuture<>();
-
-        assertThat(cache.awaitDetail(20L, stuck, () -> Optional.of(DETAIL), 30L)).contains(DETAIL);
-    }
-
-    private static void await(final CountDownLatch latch) {
-        try {
-            assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
-        } catch (final InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(exception);
-        }
+        assertThatThrownBy(() -> cache.getDetail(20L, () -> Optional.of(DETAIL))).isInstanceOf(IllegalStateException.class)
+            .hasMessage("예상치 못한 Lua 결과: UNKNOWN");
     }
 }

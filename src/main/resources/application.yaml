@@ -117,3 +117,8 @@ coupon:
 preference:
   nightly:
     concurrency: ${PREFERENCE_NIGHTLY_CONCURRENCY:1}
+
+product:
+  detail-cache:
+    ttl-ms: ${PRODUCT_DETAIL_CACHE_TTL_MS:86400000}
+    fresh-ms: ${PRODUCT_DETAIL_CACHE_FRESH_MS:82800000}

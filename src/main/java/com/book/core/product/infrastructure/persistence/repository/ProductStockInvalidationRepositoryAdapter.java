@@ -1,5 +1,6 @@
 package com.book.core.product.infrastructure.persistence.repository;
 
+import com.book.core.product.application.port.PendingInvalidation;
 import com.book.core.product.application.port.ProductStockInvalidationRepositoryPort;
 import com.book.core.product.infrastructure.persistence.entity.ProductStockInvalidation;
 import java.util.List;

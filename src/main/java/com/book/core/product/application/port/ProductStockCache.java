@@ -3,5 +3,5 @@ package com.book.core.product.application.port;
 import java.util.function.IntSupplier;
 
 public interface ProductStockCache {
-    int getStock(Long productId, IntSupplier loader);
+    int getStock(final Long productId, final IntSupplier loader);
 }

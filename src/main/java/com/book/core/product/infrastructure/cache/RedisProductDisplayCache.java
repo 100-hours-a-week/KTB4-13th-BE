@@ -7,6 +7,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -17,6 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 @RequiredArgsConstructor
+@Slf4j
 class RedisProductDisplayCache implements ProductDisplayCache {
     private static final long DETAIL_TTL_MILLIS = TimeUnit.DAYS.toMillis(1);
     private static final long GENERATION_TTL_MILLIS = TimeUnit.MINUTES.toMillis(1);
@@ -34,7 +36,12 @@ class RedisProductDisplayCache implements ProductDisplayCache {
             if (lookup != null && lookup.startsWith("H")) {
                 return mapper.readValue(lookup.substring(1), ProductDetail.class);
             }
-        } catch (final DataAccessException | JacksonException exception) {
+        } catch (final JacksonException exception) {
+            logFailure("읽지", productId, exception);
+            deleteDetail(productId);
+            return loader.get();
+        } catch (final DataAccessException exception) {
+            logFailure("조회하지", productId, exception);
             return loader.get();
         }
 
@@ -47,10 +54,24 @@ class RedisProductDisplayCache implements ProductDisplayCache {
                 final String payload = mapper.writeValueAsString(value);
                 redis.execute(STORE, keys, generation, payload, Long.toString(remaining));
             } catch (final DataAccessException | JacksonException exception) {
-                // The value was already read from MySQL.
+                logFailure("저장하지", productId, exception);
             }
         }
         return value;
+    }
+
+    private void deleteDetail(final Long productId) {
+        try {
+            redis.delete(detailKey(productId));
+        } catch (final DataAccessException exception) {
+            logFailure("삭제하지", productId, exception);
+        }
+    }
+
+    private void logFailure(final String action, final Long productId, final RuntimeException exception) {
+        final String cause = exception.getClass().getSimpleName();
+        log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)
+            .log("[PRODUCT] 상품 상세 캐시를 {} 못했습니다. productId={}, cause={}", action, productId, cause);
     }
 
     private String lookup(final List<String> keys) {

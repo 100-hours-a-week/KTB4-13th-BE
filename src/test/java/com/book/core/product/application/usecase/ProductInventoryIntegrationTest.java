@@ -118,6 +118,19 @@ class ProductInventoryIntegrationTest {
         assertInactiveProduct(command);
     }
 
+    @Test
+    void 읽지_못하는_상세_캐시는_삭제하고_다음_조회에서_다시_저장한다() {
+        final long productId = insertProduct(10);
+        final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
+        redisTemplate.opsForValue().set(detailKey(productId), "{broken");
+
+        assertThat(productService.getProductDetailWithoutStock(command).detail().productId()).isEqualTo(productId);
+        assertThat(redisTemplate.hasKey(detailKey(productId))).isFalse();
+
+        assertThat(productService.getProductDetailWithoutStock(command).detail().productId()).isEqualTo(productId);
+        assertThat(redisTemplate.opsForValue().get(detailKey(productId))).contains("\"productId\":" + productId);
+    }
+
     private void assertInactiveProduct(final GetProductDetailCommand command) {
         assertThat(redisTemplate.hasKey(detailKey(command.productId()))).isTrue();
         assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);

@@ -37,11 +37,15 @@ class RedisProductDetailCache implements ProductDetailCache {
                 return mapper.readValue(lookup.substring(1), ProductDetail.class);
             }
         } catch (final JacksonException exception) {
-            logFailure("읽지", productId, exception);
+            final String cause = exception.getClass().getSimpleName();
+            log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)
+                .log("[PRODUCT] 상품 상세 캐시 역직렬화에 실패했습니다. productId={}, cause={}", productId, cause);
             deleteDetail(productId);
             return loader.get();
         } catch (final DataAccessException exception) {
-            logFailure("조회하지", productId, exception);
+            final String cause = exception.getClass().getSimpleName();
+            log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)
+                .log("[PRODUCT] 상품 상세 캐시 조회에 실패했습니다. productId={}, cause={}", productId, cause);
             return loader.get();
         }
 
@@ -54,7 +58,9 @@ class RedisProductDetailCache implements ProductDetailCache {
                 final String payload = mapper.writeValueAsString(value);
                 redis.execute(STORE, keys, generation, payload, Long.toString(remaining));
             } catch (final DataAccessException | JacksonException exception) {
-                logFailure("저장하지", productId, exception);
+                final String cause = exception.getClass().getSimpleName();
+                log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)
+                    .log("[PRODUCT] 상품 상세 캐시 저장에 실패했습니다. productId={}, cause={}", productId, cause);
             }
         }
         return value;
@@ -64,14 +70,10 @@ class RedisProductDetailCache implements ProductDetailCache {
         try {
             redis.delete(detailKey(productId));
         } catch (final DataAccessException exception) {
-            logFailure("삭제하지", productId, exception);
+            final String cause = exception.getClass().getSimpleName();
+            log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)
+                .log("[PRODUCT] 상품 상세 캐시 삭제에 실패했습니다. productId={}, cause={}", productId, cause);
         }
-    }
-
-    private void logFailure(final String action, final Long productId, final RuntimeException exception) {
-        final String cause = exception.getClass().getSimpleName();
-        log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)
-            .log("[PRODUCT] 상품 상세 캐시를 {} 못했습니다. productId={}, cause={}", action, productId, cause);
     }
 
     private String lookup(final List<String> keys) {

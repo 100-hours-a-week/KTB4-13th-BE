@@ -106,14 +106,14 @@ class ProductInventoryIntegrationTest {
             .allSatisfy(statement -> assertThat(statement).doesNotContain("products ", "books ", "product_inventory "));
         assertThat(sql.capture(() -> productService.getProductDetailWithoutStock(command)))
             .allSatisfy(statement -> assertThat(statement).doesNotContain("products ", "books ", "product_inventory "));
-        assertThat(sql.capture(() -> productService.getProductDisplayStock(command))).isEmpty();
+        assertThat(sql.capture(() -> productService.getProductStock(command))).isEmpty();
     }
 
     @Test
     void 재고가_바뀌면_표시_재고를_무효화하고_주문_예약은_현재_DB_재고를_검증한다() {
         final long productId = insertProduct(10);
         final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
-        assertThat(productService.getProductDisplayStock(command)).isEqualTo(10);
+        assertThat(productService.getProductStock(command)).isEqualTo(10);
 
         reserve.execute(quantities(productId, 3));
 
@@ -135,7 +135,7 @@ class ProductInventoryIntegrationTest {
     void Redis_무효화가_실패해도_재고_변경을_커밋하고_대기_요청을_재시도한다() throws Exception {
         final long productId = insertProduct(10);
         final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
-        assertThat(productService.getProductDisplayStock(command)).isEqualTo(10);
+        assertThat(productService.getProductStock(command)).isEqualTo(10);
 
         assertThat(redis.execInContainer("redis-cli", "ACL", "SETUSER", "default", "-eval", "-evalsha").getStdout().strip())
             .isEqualTo("OK");
@@ -179,7 +179,7 @@ class ProductInventoryIntegrationTest {
         }
 
         assertThat(redisTemplate.hasKey(stockKey(productId))).isFalse();
-        assertThat(productService.getProductDisplayStock(command)).isEqualTo(7);
+        assertThat(productService.getProductStock(command)).isEqualTo(7);
     }
 
     private static void await(final CountDownLatch latch) {
@@ -198,7 +198,7 @@ class ProductInventoryIntegrationTest {
         final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
 
         assertThat(productService.getProductDetailWithoutStock(command).detail().productId()).isEqualTo(productId);
-        assertThat(productService.getProductDisplayStock(command)).isEqualTo(ProductInventory.INITIAL_ON_HAND_QUANTITY);
+        assertThat(productService.getProductStock(command)).isEqualTo(ProductInventory.INITIAL_ON_HAND_QUANTITY);
         reserve.execute(quantities(productId, 3));
         awaitDisplayedStock(command, 17);
         assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(17);
@@ -229,7 +229,7 @@ class ProductInventoryIntegrationTest {
         stockCache.invalidateStock(command.productId());
         assertThat(redisTemplate.hasKey(detailKey(command.productId()))).isTrue();
         Awaitility.await().atMost(Duration.ofSeconds(8))
-            .untilAsserted(() -> assertError(() -> productService.getProductDisplayStock(command), ErrorCode.PRODUCT_NOT_FOUND));
+            .untilAsserted(() -> assertError(() -> productService.getProductStock(command), ErrorCode.PRODUCT_NOT_FOUND));
         assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
         redisTemplate.delete(detailKey(command.productId()));
         assertError(() -> productService.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND);
@@ -237,7 +237,7 @@ class ProductInventoryIntegrationTest {
 
     private void awaitDisplayedStock(final GetProductDetailCommand command, final int expected) {
         Awaitility.await().atMost(Duration.ofSeconds(8))
-            .untilAsserted(() -> assertThat(productService.getProductDisplayStock(command)).isEqualTo(expected));
+            .untilAsserted(() -> assertThat(productService.getProductStock(command)).isEqualTo(expected));
     }
 
     private int pendingInvalidations(final long productId) {

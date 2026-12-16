@@ -23,12 +23,12 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
-class GetProductDisplayStockUseCaseTest {
+class GetProductStockUseCaseTest {
     private final ProductInventoryRepositoryPort inventory = mock(ProductInventoryRepositoryPort.class);
     private final ProductStockCache cache = mock(ProductStockCache.class);
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private final SimpleTransactionStatus transactionStatus = new SimpleTransactionStatus();
-    private final GetProductDisplayStockUseCase useCase = new GetProductDisplayStockUseCase(inventory, cache, transactionManager);
+    private final GetProductStockUseCase useCase = new GetProductStockUseCase(inventory, cache, transactionManager);
 
     @Test
     void 캐시에_수량이_있으면_DB_조회를_생략한다() {

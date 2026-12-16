@@ -6,6 +6,7 @@ import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.port.ProductDetailRepositoryPort;
 import com.book.core.product.application.port.ProductDetailCache;
 import com.book.core.product.application.result.ProductDetail;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
@@ -19,13 +20,13 @@ public class GetProductDetailForDisplayUseCase {
     private final PlatformTransactionManager transactionManager;
 
     public ProductDetail execute(final Long productId) {
-        return cache.getDetail(productId, () -> loadProductDetail(productId));
+        return cache.getDetail(productId, () -> loadProductDetail(productId))
+            .orElseThrow(() -> new CoreException(ErrorCode.PRODUCT_NOT_FOUND));
     }
 
-    private ProductDetail loadProductDetail(final Long productId) {
+    private Optional<ProductDetail> loadProductDetail(final Long productId) {
         final TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         transaction.setReadOnly(true);
-        return transaction.execute((final TransactionStatus status) -> productRepository.findActiveDetail(productId)
-            .orElseThrow(() -> new CoreException(ErrorCode.PRODUCT_NOT_FOUND)));
+        return transaction.execute((final TransactionStatus status) -> productRepository.findActiveDetail(productId));
     }
 }

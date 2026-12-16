@@ -1,6 +1,6 @@
 package com.book.core.product.infrastructure.cache;
 
-import com.book.core.product.application.port.ProductDisplayCache;
+import com.book.core.product.application.port.ProductDetailCache;
 import com.book.core.product.application.result.ProductDetail;
 import java.util.List;
 import java.util.UUID;
@@ -19,11 +19,11 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 @RequiredArgsConstructor
 @Slf4j
-class RedisProductDisplayCache implements ProductDisplayCache {
+class RedisProductDetailCache implements ProductDetailCache {
     private static final long DETAIL_TTL_MILLIS = TimeUnit.DAYS.toMillis(1);
     private static final long GENERATION_TTL_MILLIS = TimeUnit.MINUTES.toMillis(1);
-    private static final RedisScript<String> LOOKUP = RedisScript.of(new ClassPathResource("lua/display-lookup.lua"), String.class);
-    private static final RedisScript<Long> STORE = RedisScript.of(new ClassPathResource("lua/display-store.lua"), Long.class);
+    private static final RedisScript<String> LOOKUP = RedisScript.of(new ClassPathResource("lua/product-cache-lookup.lua"), String.class);
+    private static final RedisScript<Long> STORE = RedisScript.of(new ClassPathResource("lua/product-cache-store.lua"), Long.class);
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
 

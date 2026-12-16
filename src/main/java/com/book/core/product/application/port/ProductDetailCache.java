@@ -3,6 +3,6 @@ package com.book.core.product.application.port;
 import com.book.core.product.application.result.ProductDetail;
 import java.util.function.Supplier;
 
-public interface ProductDisplayCache {
+public interface ProductDetailCache {
     ProductDetail getDetail(Long productId, Supplier<ProductDetail> loader);
 }

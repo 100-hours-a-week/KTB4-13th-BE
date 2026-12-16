@@ -16,11 +16,11 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import tools.jackson.databind.json.JsonMapper;
 
-class RedisProductDisplayCacheTest {
+class RedisProductDetailCacheTest {
     private static final ProductDetail DETAIL = new ProductDetail(20L, "상품", null, "작가", "출판사", LocalDate.of(2026, 1, 1), "소설", null,
         BigDecimal.TEN, BigDecimal.ONE);
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
-    private final RedisProductDisplayCache cache = new RedisProductDisplayCache(redis, JsonMapper.builder().build());
+    private final RedisProductDetailCache cache = new RedisProductDetailCache(redis, JsonMapper.builder().build());
 
     @Test
     void 캐시_값을_읽지_못하면_키를_삭제하고_원본을_반환한다() {

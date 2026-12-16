@@ -4,7 +4,7 @@ import com.book.common.annotation.UseCase;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.port.ProductDetailRepositoryPort;
-import com.book.core.product.application.port.ProductDisplayCache;
+import com.book.core.product.application.port.ProductDetailCache;
 import com.book.core.product.application.result.ProductDetail;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -15,7 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 public class GetProductDetailForDisplayUseCase {
     private final ProductDetailRepositoryPort productRepository;
-    private final ProductDisplayCache cache;
+    private final ProductDetailCache cache;
     private final PlatformTransactionManager transactionManager;
 
     public ProductDetail execute(final Long productId) {

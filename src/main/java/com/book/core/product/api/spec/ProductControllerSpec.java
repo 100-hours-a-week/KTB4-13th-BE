@@ -47,7 +47,7 @@ public interface ProductControllerSpec {
     );
 
     @RequiresSecurity
-    @Operation(summary = "상품 비활성화", description = "관리자가 상품을 비활성화하고 상품 상세·재고 캐시를 지웁니다. 같은 요청을 다시 보내도 결과가 같습니다.")
+    @Operation(summary = "상품 비활성화", description = "관리자가 상품을 비활성화하고 상품 상세·재고·인기순 목록 캐시를 지웁니다. 같은 요청을 다시 보내도 결과가 같습니다.")
     @ApiResponses({@ApiResponse(responseCode = "204", description = "상품 비활성화 완료"),
         @ApiResponse(responseCode = "400", description = "요청이 올바르지 않음"), @ApiResponse(responseCode = "401", description = "인증 필요"),
         @ApiResponse(responseCode = "403", description = "관리자가 아님"), @ApiResponse(responseCode = "404", description = "상품을 찾을 수 없음"),

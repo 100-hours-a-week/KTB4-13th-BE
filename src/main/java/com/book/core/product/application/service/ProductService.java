@@ -22,6 +22,7 @@ import com.book.core.product.application.usecase.GetProductStockUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
 import com.book.core.product.application.usecase.InvalidateProductCacheUseCase;
+import com.book.core.product.application.usecase.InvalidateProductPopularityListCacheUseCase;
 import com.book.core.product.application.usecase.GetRestockCandidatesUseCase;
 import com.book.core.product.application.usecase.ReceiveProductRestockUseCase;
 import com.book.core.product.application.usecase.RefreshProductPopularitySnapshotUseCase;
@@ -49,6 +50,7 @@ public class ProductService {
     private final GetProductStockUseCase getProductStockUseCase;
     private final DeactivateProductUseCase deactivateProductUseCase;
     private final InvalidateProductCacheUseCase invalidateProductCacheUseCase;
+    private final InvalidateProductPopularityListCacheUseCase invalidateProductPopularityListCacheUseCase;
 
     public GetProductDetailResult getProductDetail(final GetProductDetailCommand command) {
         final Long productId = command.productId();
@@ -92,6 +94,8 @@ public class ProductService {
 
     public void refreshProductPopularitySnapshot() {
         refreshProductPopularitySnapshotUseCase.execute();
+        // 커밋 후 인기순 목록 세대 키를 지워 다음 조회부터 새 스냅샷을 반영합니다.
+        invalidateProductPopularityListCacheUseCase.execute();
     }
 
     public List<Long> getRestockCandidates() {

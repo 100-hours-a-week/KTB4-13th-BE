@@ -6,6 +6,7 @@ import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.command.DeactivateProductCommand;
 import com.book.core.product.application.event.ProductDeactivated;
 import com.book.core.product.application.port.ProductRepositoryPort;
+import com.book.core.product.domain.Product;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -19,7 +20,7 @@ public class DeactivateProductUseCase {
 
     @Transactional
     public void execute(final DeactivateProductCommand command) {
-        final var product = productRepository.findByIds(List.of(command.productId())).stream().findFirst()
+        final Product product = productRepository.findByIds(List.of(command.productId())).stream().findFirst()
             .orElseThrow(() -> new CoreException(ErrorCode.PRODUCT_NOT_FOUND));
         if (product.isActive()) {
             product.delete();

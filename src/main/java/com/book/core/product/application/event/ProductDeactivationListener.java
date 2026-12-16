@@ -1,8 +1,8 @@
 package com.book.core.product.application.event;
 
 import com.book.core.book.application.event.BookDeactivated;
+import com.book.core.product.application.port.ProductCacheInvalidator;
 import com.book.core.product.application.port.ProductDetailRepositoryPort;
-import com.book.core.product.application.port.ProductDisplayCache;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -13,8 +13,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 @Component
 @RequiredArgsConstructor
-class ProductDisplayCacheInvalidator {
-    private final ProductDisplayCache cache;
+class ProductDeactivationListener {
+    private final ProductCacheInvalidator cacheInvalidator;
     private final ProductDetailRepositoryPort productRepository;
 
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
@@ -33,10 +33,10 @@ class ProductDisplayCacheInvalidator {
             @Override
             public void afterCompletion(final int status) {
                 if (status != STATUS_UNKNOWN) {
-                    cache.finishInvalidation(productId, token);
+                    cacheInvalidator.finishInvalidation(productId, token);
                 }
             }
         });
-        cache.beginInvalidation(productId, token);
+        cacheInvalidator.beginInvalidation(productId, token);
     }
 }

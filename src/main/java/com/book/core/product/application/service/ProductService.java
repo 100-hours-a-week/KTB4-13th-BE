@@ -11,7 +11,9 @@ import com.book.core.coupon.application.result.CouponResult;
 import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.GetProductsResult;
 import com.book.core.product.application.result.ProductCouponPriceResult;
+import com.book.core.product.application.command.DeactivateProductCommand;
 import com.book.core.product.application.usecase.CreateProductRestockUseCase;
+import com.book.core.product.application.usecase.DeactivateProductUseCase;
 import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.application.result.ProductDetailWithoutStock;
 import com.book.core.product.application.usecase.GetProductDetailForDisplayUseCase;
@@ -19,6 +21,7 @@ import com.book.core.product.application.usecase.GetProductDetailUseCase;
 import com.book.core.product.application.usecase.GetProductStockUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
+import com.book.core.product.application.usecase.InvalidateProductCacheUseCase;
 import com.book.core.product.application.usecase.GetRestockCandidatesUseCase;
 import com.book.core.product.application.usecase.ReceiveProductRestockUseCase;
 import com.book.core.product.application.usecase.RefreshProductPopularitySnapshotUseCase;
@@ -44,6 +47,8 @@ public class ProductService {
     private final ReceiveProductRestockUseCase receiveProductRestockUseCase;
     private final GetProductDetailForDisplayUseCase getProductDetailForDisplayUseCase;
     private final GetProductStockUseCase getProductStockUseCase;
+    private final DeactivateProductUseCase deactivateProductUseCase;
+    private final InvalidateProductCacheUseCase invalidateProductCacheUseCase;
 
     public GetProductDetailResult getProductDetail(final GetProductDetailCommand command) {
         final Long productId = command.productId();
@@ -59,6 +64,12 @@ public class ProductService {
 
     public int getProductStock(final GetProductDetailCommand command) {
         return getProductStockUseCase.execute(command.productId());
+    }
+
+    public void deactivateProduct(final DeactivateProductCommand command) {
+        deactivateProductUseCase.execute(command);
+        // 커밋 후 지웁니다. 지우기 전에 조회를 시작한 요청은 세대 키가 없어 캐시에 저장하지 못합니다.
+        invalidateProductCacheUseCase.execute(command.productId());
     }
 
     private List<Long> getActiveCouponIds(final Long productId) {

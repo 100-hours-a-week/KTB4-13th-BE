@@ -5,8 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
+import com.book.core.product.application.command.DeactivateProductCommand;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
+import com.book.core.product.application.port.ProductDetailCache;
+import com.book.core.product.application.port.ProductDetailRepositoryPort;
+import com.book.core.product.application.port.ProductInventoryRepositoryPort;
+import com.book.core.product.application.port.ProductStockCache;
+import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.application.service.ProductService;
 import com.book.core.product.domain.ProductInventory;
 import java.sql.ResultSet;
@@ -57,6 +63,14 @@ class ProductInventoryIntegrationTest {
     static final GenericContainer<?> redis = new GenericContainer<>("redis:8.0").withExposedPorts(6379);
     @Autowired
     private ProductService productService;
+    @Autowired
+    private ProductDetailCache detailCache;
+    @Autowired
+    private ProductStockCache stockCache;
+    @Autowired
+    private ProductDetailRepositoryPort productRepository;
+    @Autowired
+    private ProductInventoryRepositoryPort inventoryRepository;
     @Autowired
     private GetProductDetailUseCase getProductDetailUseCase;
     @Autowired
@@ -147,6 +161,80 @@ class ProductInventoryIntegrationTest {
         assertThat(redisTemplate.opsForValue().get(detailKey(productId))).contains("\"productId\":" + productId);
     }
 
+    @Test
+    void 관리자가_상품을_비활성화하면_두_캐시를_비우고_조회에서_숨긴다() {
+        final long productId = insertProduct(10);
+        final GetProductDetailCommand detail = GetProductDetailCommand.of(productId);
+        final DeactivateProductCommand deactivate = new DeactivateProductCommand(productId);
+        productService.getProductDetail(detail);
+        redisTemplate.opsForValue().set(stockKey(productId), "10", Duration.ofMinutes(1));
+
+        productService.deactivateProduct(deactivate);
+        productService.deactivateProduct(deactivate);
+
+        assertThat(redisTemplate.hasKey(detailKey(productId))).isFalse();
+        assertThat(redisTemplate.hasKey(stockKey(productId))).isFalse();
+        assertError(() -> productService.getProductDetail(detail), ErrorCode.PRODUCT_NOT_FOUND);
+        assertError(() -> productService.getProductDetailWithoutStock(detail), ErrorCode.PRODUCT_NOT_FOUND);
+        assertError(() -> productService.getProductStock(detail), ErrorCode.PRODUCT_NOT_FOUND);
+    }
+
+    @Test
+    void 비활성화_이전에_읽은_상품_정보는_커밋_이후_캐시에_다시_저장되지_않는다() throws Exception {
+        final long productId = insertProduct(10);
+        final GetProductDetailCommand detail = GetProductDetailCommand.of(productId);
+        final ProductDetail snapshot = productRepository.findActiveDetail(productId).orElseThrow();
+        final CountDownLatch loaded = new CountDownLatch(1);
+        final CountDownLatch resume = new CountDownLatch(1);
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            final Future<ProductDetail> pendingRead = executor.submit(() -> detailCache.getDetail(productId, () -> {
+                loaded.countDown();
+                await(resume);
+                return snapshot;
+            }));
+            try {
+                assertThat(loaded.await(5, TimeUnit.SECONDS)).isTrue();
+                productService.deactivateProduct(new DeactivateProductCommand(productId));
+                assertError(() -> productService.getProductDetailWithoutStock(detail), ErrorCode.PRODUCT_NOT_FOUND);
+            } finally {
+                resume.countDown();
+            }
+            assertThat(pendingRead.get(5, TimeUnit.SECONDS)).isEqualTo(snapshot);
+        }
+
+        assertThat(redisTemplate.hasKey(detailKey(productId))).isFalse();
+    }
+
+    @Test
+    void 상품_비활성화_이후_재고_요청은_이전_세대의_조회_결과를_공유하지_않는다() throws Exception {
+        final long productId = insertProduct(10);
+        final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
+        final CountDownLatch loaded = new CountDownLatch(1);
+        final CountDownLatch resume = new CountDownLatch(1);
+
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            final Future<Integer> pendingRead = executor.submit(() -> stockCache.getStock(productId, () -> {
+                final int quantity = inventoryRepository.findAvailableQuantityForActiveProduct(productId).orElseThrow();
+                loaded.countDown();
+                await(resume);
+                return quantity;
+            }));
+            try {
+                await(loaded);
+                productService.deactivateProduct(new DeactivateProductCommand(productId));
+                final Future<?> nextRead = executor.submit(
+                    () -> assertError(() -> productService.getProductStock(command), ErrorCode.PRODUCT_NOT_FOUND));
+                nextRead.get(2, TimeUnit.SECONDS);
+            } finally {
+                resume.countDown();
+            }
+            assertThat(pendingRead.get(5, TimeUnit.SECONDS)).isEqualTo(10);
+        }
+
+        assertThat(redisTemplate.hasKey(stockKey(productId))).isFalse();
+    }
+
     private void assertInactiveProduct(final GetProductDetailCommand command) {
         assertThat(redisTemplate.hasKey(detailKey(command.productId()))).isTrue();
         Awaitility.await().atMost(Duration.ofSeconds(8))
@@ -154,6 +242,15 @@ class ProductInventoryIntegrationTest {
         assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
         redisTemplate.delete(detailKey(command.productId()));
         assertError(() -> productService.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+    }
+
+    private static void await(final CountDownLatch latch) {
+        try {
+            assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
+        } catch (final InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(exception);
+        }
     }
 
     private void awaitDisplayedStock(final GetProductDetailCommand command, final int expected) {

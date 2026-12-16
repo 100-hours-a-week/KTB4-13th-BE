@@ -2,6 +2,7 @@ package com.book.core.product.api.converter;
 
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
+import com.book.core.product.application.command.DeactivateProductCommand;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.GetProductsCommand;
@@ -17,6 +18,10 @@ import org.springframework.stereotype.Component;
 public class ProductCommandConverter {
     public GetProductDetailCommand toGetProductDetailCommand(final Long productId) {
         return GetProductDetailCommand.of(productId);
+    }
+
+    public DeactivateProductCommand toDeactivateProductCommand(final Long productId) {
+        return new DeactivateProductCommand(productId);
     }
 
     public GetProductCouponPriceCommand toGetProductCouponPriceCommand(final Long productId, final Long userId) {

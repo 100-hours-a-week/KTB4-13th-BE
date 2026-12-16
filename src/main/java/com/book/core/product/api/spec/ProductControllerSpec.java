@@ -41,7 +41,7 @@ public interface ProductControllerSpec {
     @Operation(summary = "상품 가용 재고 조회", description = "상품과 도서의 활성 상태를 확인하고 화면 표시용 가용 수량을 반환합니다.")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "가용 재고 조회 성공"),
         @ApiResponse(responseCode = "404", description = "상품을 찾을 수 없음")})
-    ResponseEntity<com.book.common.response.ApiResponse<ProductStockResponse>> getProductDisplayStock(
+    ResponseEntity<com.book.common.response.ApiResponse<ProductStockResponse>> getProductStock(
         @Parameter(in = ParameterIn.PATH, required = true, example = "1") @Positive @PathVariable("productId") final Long productId
     );
 

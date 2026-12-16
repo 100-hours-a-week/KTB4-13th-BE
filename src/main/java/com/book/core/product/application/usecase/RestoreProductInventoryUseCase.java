@@ -5,7 +5,6 @@ import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
 import com.book.core.product.application.port.ProductInventoryRepositoryPort;
-import com.book.core.product.application.port.ProductStockInvalidationRepositoryPort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,7 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class RestoreProductInventoryUseCase {
     private final ProductInventoryRepositoryPort inventoryRepository;
-    private final ProductStockInvalidationRepositoryPort invalidations;
 
     @Transactional
     public void execute(final ProductQuantitiesCommand command) {
@@ -21,7 +19,6 @@ public class RestoreProductInventoryUseCase {
             if (!inventoryRepository.restore(productId, quantity)) {
                 throw new CoreException(ErrorCode.ORDER_DATA_INCONSISTENT);
             }
-            invalidations.enqueue(productId);
         });
     }
 }

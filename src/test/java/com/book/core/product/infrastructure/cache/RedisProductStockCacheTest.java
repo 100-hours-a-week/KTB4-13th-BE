@@ -53,7 +53,7 @@ class RedisProductStockCacheTest {
     @Test
     void Redis_저장에_실패해도_원본을_반환한다() {
         lookupReturns("Mgeneration");
-        when(redis.execute(script(Long.class), anyList(), any(), any()))
+        when(redis.execute(script(Long.class), anyList(), any(), any(), any()))
             .thenThrow(new RedisConnectionFailureException("연결 실패"));
 
         assertThat(cache.getStock(20L, () -> 7)).isEqualTo(7);

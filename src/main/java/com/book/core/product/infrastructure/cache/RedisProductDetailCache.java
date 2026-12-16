@@ -29,7 +29,7 @@ class RedisProductDetailCache implements ProductDetailCache {
 
     @Override
     public ProductDetail getDetail(final Long productId, final Supplier<ProductDetail> loader) {
-        final List<String> keys = List.of(detailKey(productId), generationKey(productId), invalidatorsKey(productId));
+        final List<String> keys = List.of(detailKey(productId), generationKey(productId));
         final String lookup;
         try {
             lookup = lookup(keys);
@@ -86,9 +86,5 @@ class RedisProductDetailCache implements ProductDetailCache {
 
     private String generationKey(final Long productId) {
         return "product-cache-generation:{" + productId + "}";
-    }
-
-    private String invalidatorsKey(final Long productId) {
-        return "product-cache-invalidators:{" + productId + "}";
     }
 }

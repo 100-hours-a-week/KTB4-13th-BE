@@ -12,7 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @UseCase
 @RequiredArgsConstructor
-public class GetProductDisplayStockUseCase {
+public class GetProductStockUseCase {
     private final ProductInventoryRepositoryPort productInventory;
     private final ProductStockCache cache;
     private final PlatformTransactionManager transactionManager;

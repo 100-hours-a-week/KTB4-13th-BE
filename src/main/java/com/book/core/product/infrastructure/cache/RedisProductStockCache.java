@@ -25,11 +25,11 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 @Slf4j
 class RedisProductStockCache implements ProductStockCache {
-    static final long LOCAL_STOCK_TTL_MILLIS = 1_000L;
+    private static final long STOCK_TTL_MILLIS = 2_000L;
+    private static final long LOCAL_STOCK_TTL_MILLIS = 1_000L;
     private static final long GENERATION_TTL_MILLIS = TimeUnit.MINUTES.toMillis(1);
     private static final RedisScript<String> LOOKUP = RedisScript.of(new ClassPathResource("lua/product-cache-lookup.lua"), String.class);
     private static final RedisScript<Long> STORE = RedisScript.of(new ClassPathResource("lua/product-cache-store.lua"), Long.class);
-    private static final RedisScript<Long> INVALIDATE = RedisScript.of("return redis.call('DEL', KEYS[1], KEYS[2])", Long.class);
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
     private final Cache<Long, LocalStock> localStock = Caffeine.newBuilder().maximumSize(10_000)
@@ -70,12 +70,6 @@ class RedisProductStockCache implements ProductStockCache {
             return loader.getAsInt();
         }
         return loadStockOnce(new StockLoad(productId, lookup.substring(1)), loader);
-    }
-
-    @Override
-    public void invalidateStock(final Long productId) {
-        redis.execute(INVALIDATE, cacheKeys(productId));
-        localStock.invalidate(productId);
     }
 
     private int loadStockOnce(final StockLoad stockLoad, final IntSupplier loader) {
@@ -125,10 +119,12 @@ class RedisProductStockCache implements ProductStockCache {
             return loader.getAsInt();
         }
 
+        final long started = System.nanoTime();
         final int quantity = loader.getAsInt();
-        if (lookup != null) {
+        final long remaining = STOCK_TTL_MILLIS - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        if (lookup != null && remaining > 0) {
             try {
-                redis.execute(STORE, cacheKeys(productId), lookup.substring(1), Integer.toString(quantity));
+                redis.execute(STORE, cacheKeys(productId), lookup.substring(1), Integer.toString(quantity), Long.toString(remaining));
             } catch (final DataAccessException exception) {
                 final String cause = exception.getClass().getSimpleName();
                 log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)
@@ -158,8 +154,7 @@ class RedisProductStockCache implements ProductStockCache {
     }
 
     private List<String> cacheKeys(final Long productId) {
-        return List.of(stockKey(productId), "product-cache-generation:{" + productId + "}",
-            "product-cache-invalidators:{" + productId + "}");
+        return List.of(stockKey(productId), "product-cache-generation:{" + productId + "}");
     }
 
     private String stockKey(final Long productId) {

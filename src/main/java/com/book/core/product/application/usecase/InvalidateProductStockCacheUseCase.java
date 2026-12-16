@@ -1,7 +1,7 @@
 package com.book.core.product.application.usecase;
 
 import com.book.common.annotation.UseCase;
-import com.book.core.product.application.port.ProductDisplayCache;
+import com.book.core.product.application.port.ProductStockCache;
 import com.book.core.product.application.port.ProductStockInvalidationRepositoryPort;
 import com.book.core.product.application.port.ProductStockInvalidationRepositoryPort.PendingInvalidation;
 import java.util.List;
@@ -10,7 +10,7 @@ import lombok.RequiredArgsConstructor;
 @UseCase
 @RequiredArgsConstructor
 public class InvalidateProductStockCacheUseCase {
-    private final ProductDisplayCache cache;
+    private final ProductStockCache cache;
     private final ProductStockInvalidationRepositoryPort invalidations;
 
     public void execute() {

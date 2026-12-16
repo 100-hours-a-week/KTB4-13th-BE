@@ -15,18 +15,18 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Tag("integration")
 @Testcontainers
-class RedisProductDisplayCacheIntegrationTest {
+class RedisProductStockCacheIntegrationTest {
     @Container
     static final GenericContainer<?> redis = new GenericContainer<>("redis:8.0").withExposedPorts(6379);
 
     @Test
     void 로컬_적중은_Redis를_건너뛴다() {
-        final var connection = new LettuceConnectionFactory(redis.getHost(), redis.getMappedPort(6379));
+        final LettuceConnectionFactory connection = new LettuceConnectionFactory(redis.getHost(), redis.getMappedPort(6379));
         connection.afterPropertiesSet();
         try {
-            final var template = new StringRedisTemplate(connection);
-            final var mapper = JsonMapper.builder().build();
-            final var reader = new RedisProductDisplayCache(template, mapper);
+            final StringRedisTemplate template = new StringRedisTemplate(connection);
+            final JsonMapper mapper = JsonMapper.builder().build();
+            final RedisProductStockCache reader = new RedisProductStockCache(template, mapper);
             final String key = "product-stock:{1}";
             Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
                 template.opsForValue().set(key, "10", Duration.ofSeconds(2));

@@ -42,6 +42,7 @@ import com.book.core.product.application.usecase.RefreshProductPopularitySnapsho
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 class ProductServiceTest {
     private final GetProductDetailUseCase useCase = mock(GetProductDetailUseCase.class);
@@ -74,7 +75,7 @@ class ProductServiceTest {
         final var actual = productService.getProductDetail(command);
         assertThat(actual).usingRecursiveComparison().ignoringFields("couponIds").isEqualTo(result);
         assertThat(actual.couponIds()).containsExactly(10L);
-        final var order = inOrder(detailReader, stockReader, couponTargetReader, couponReader);
+        final InOrder order = inOrder(detailReader, stockReader, couponTargetReader, couponReader);
         order.verify(detailReader).execute(20L);
         order.verify(stockReader).execute(20L);
         order.verify(couponTargetReader).execute(List.of(20L));

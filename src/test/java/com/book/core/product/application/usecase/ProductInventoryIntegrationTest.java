@@ -7,6 +7,7 @@ import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
+import com.book.core.product.application.port.ProductInventoryRepositoryPort;
 import com.book.core.product.application.port.ProductStockCache;
 import com.book.core.product.application.service.ProductService;
 import com.book.core.product.domain.ProductInventory;
@@ -64,7 +65,7 @@ class ProductInventoryIntegrationTest {
     @Autowired
     private ProductStockCache stockCache;
     @Autowired
-    private ProductDisplayStockReader stockReader;
+    private ProductInventoryRepositoryPort inventoryRepository;
     @Autowired
     private DetailSqlCapture sql;
     @Autowired
@@ -161,7 +162,7 @@ class ProductInventoryIntegrationTest {
 
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final Future<Integer> pendingRead = executor.submit(() -> stockCache.getStock(productId, () -> {
-                final int quantity = stockReader.execute(productId);
+                final int quantity = inventoryRepository.findAvailableQuantityForActiveProduct(productId).orElseThrow();
                 loaded.countDown();
                 await(resume);
                 return quantity;

@@ -97,6 +97,35 @@ class ProductInventoryIntegrationTest {
         assertThat(productService.getProductDisplayStock(command)).isEqualTo(7);
     }
 
+    @Test
+    void 분리한_상세와_재고는_기존_가용_수량과_상품_활성_조건을_유지한다() {
+        final long productId = NEXT_ID.incrementAndGet();
+        insertBookAndProduct(productId);
+        final GetProductDetailCommand command = GetProductDetailCommand.of(productId);
+
+        assertThat(productService.getProductDetailWithoutStock(command).detail().productId()).isEqualTo(productId);
+        assertThat(productService.getProductDisplayStock(command)).isEqualTo(20);
+        reserve.execute(quantities(productId, 3));
+        assertThat(productService.getProductDisplayStock(command)).isEqualTo(17);
+        assertThat(productService.getProductDetail(command).stockQuantity()).isEqualTo(17);
+
+        jdbc.update("UPDATE products SET deleted_at = NOW(6) WHERE id = ?", productId);
+        assertInactiveProduct(command);
+
+        jdbc.update("UPDATE products SET deleted_at = NULL WHERE id = ?", productId);
+        assertThat(productService.getProductDetail(command).productId()).isEqualTo(productId);
+        jdbc.update("UPDATE books SET deleted_at = NOW(6) WHERE id = ?", productId);
+        assertInactiveProduct(command);
+    }
+
+    private void assertInactiveProduct(final GetProductDetailCommand command) {
+        assertThat(redisTemplate.hasKey(detailKey(command.productId()))).isTrue();
+        assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
+        assertError(() -> productService.getProductDisplayStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+        redisTemplate.delete(detailKey(command.productId()));
+        assertError(() -> productService.getProductDetailWithoutStock(command), ErrorCode.PRODUCT_NOT_FOUND);
+    }
+
     private static String detailKey(final long productId) {
         return "product:{" + productId + "}";
     }

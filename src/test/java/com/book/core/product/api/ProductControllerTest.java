@@ -75,7 +75,7 @@ class ProductControllerTest {
             .thenReturn(new ProductDetailWithoutStock(
                 new ProductDetail(20L, "상품명", null, "작가", "출판사", LocalDate.of(2026, 1, 1), "소설", null, BigDecimal.TEN, BigDecimal.ONE),
                 List.of(1L)));
-        when(productService.getProductDisplayStock(any())).thenReturn(10);
+        when(productService.getProductStock(any())).thenReturn(10);
 
         mvc.perform(get("/api/v2/products/{productId}", 20)).andExpect(status().isOk())
             .andExpect(jsonPath("$.data.productId").value(20)).andExpect(jsonPath("$.data.couponIds[0]").value(1))

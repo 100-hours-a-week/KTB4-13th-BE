@@ -32,7 +32,7 @@ import com.book.core.product.application.result.GetProductsResult;
 import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.application.usecase.GetProductDetailForDisplayUseCase;
 import com.book.core.product.application.usecase.GetProductDetailUseCase;
-import com.book.core.product.application.usecase.GetProductDisplayStockUseCase;
+import com.book.core.product.application.usecase.GetProductStockUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.CreateProductRestockUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
@@ -47,7 +47,7 @@ import org.mockito.InOrder;
 class ProductServiceTest {
     private final GetProductDetailUseCase useCase = mock(GetProductDetailUseCase.class);
     private final GetProductDetailForDisplayUseCase detailReader = mock(GetProductDetailForDisplayUseCase.class);
-    private final GetProductDisplayStockUseCase stockReader = mock(GetProductDisplayStockUseCase.class);
+    private final GetProductStockUseCase stockReader = mock(GetProductStockUseCase.class);
     private final GetProductsUseCase getProductsUseCase = mock(GetProductsUseCase.class);
     private final RefreshProductPopularitySnapshotUseCase refreshProductPopularitySnapshotUseCase =
         mock(RefreshProductPopularitySnapshotUseCase.class);

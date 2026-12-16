@@ -16,7 +16,7 @@ import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.application.result.ProductDetailWithoutStock;
 import com.book.core.product.application.usecase.GetProductDetailForDisplayUseCase;
 import com.book.core.product.application.usecase.GetProductDetailUseCase;
-import com.book.core.product.application.usecase.GetProductDisplayStockUseCase;
+import com.book.core.product.application.usecase.GetProductStockUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
 import com.book.core.product.application.usecase.GetRestockCandidatesUseCase;
@@ -43,12 +43,12 @@ public class ProductService {
     private final GetReceivableRestocksUseCase getReceivableRestocksUseCase;
     private final ReceiveProductRestockUseCase receiveProductRestockUseCase;
     private final GetProductDetailForDisplayUseCase getProductDetailForDisplayUseCase;
-    private final GetProductDisplayStockUseCase getProductDisplayStockUseCase;
+    private final GetProductStockUseCase getProductStockUseCase;
 
     public GetProductDetailResult getProductDetail(final GetProductDetailCommand command) {
         final Long productId = command.productId();
         final ProductDetail detail = getProductDetailForDisplayUseCase.execute(productId);
-        final int stockQuantity = getProductDisplayStockUseCase.execute(productId);
+        final int stockQuantity = getProductStockUseCase.execute(productId);
         return GetProductDetailResult.from(detail, stockQuantity).withCouponIds(getActiveCouponIds(productId));
     }
 
@@ -57,8 +57,8 @@ public class ProductService {
         return new ProductDetailWithoutStock(detail, getActiveCouponIds(detail.productId()));
     }
 
-    public int getProductDisplayStock(final GetProductDetailCommand command) {
-        return getProductDisplayStockUseCase.execute(command.productId());
+    public int getProductStock(final GetProductDetailCommand command) {
+        return getProductStockUseCase.execute(command.productId());
     }
 
     private List<Long> getActiveCouponIds(final Long productId) {

@@ -4,7 +4,7 @@ spring:
   profiles:
     default: local
   config:
-    import: classpath:persistence.yml,classpath:ai.yml
+    import: classpath:persistence.yml
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
@@ -34,6 +34,12 @@ spring:
       connect-timeout: 1s
       repositories:
         enabled: false
+
+ai:
+  base-url: ${AI_BASE_URL:}
+  service-token: ${AI_SERVICE_TOKEN:}
+  # Set to a measured request-target budget for the BE-to-AI route.
+  feed-request-target-max-bytes: ${AI_FEED_REQUEST_TARGET_MAX_BYTES:4096}
 
 management:
   health:

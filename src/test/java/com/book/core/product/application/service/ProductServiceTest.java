@@ -37,6 +37,7 @@ import com.book.core.product.application.command.DeactivateProductCommand;
 import com.book.core.product.application.usecase.DeactivateProductUseCase;
 import com.book.core.product.application.usecase.GetProductStockUseCase;
 import com.book.core.product.application.usecase.InvalidateProductCacheUseCase;
+import com.book.core.product.application.usecase.InvalidateProductPopularityListCacheUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
 import com.book.core.product.application.usecase.CreateProductRestockUseCase;
 import com.book.core.product.application.usecase.GetReceivableRestocksUseCase;
@@ -54,6 +55,8 @@ class ProductServiceTest {
     private final GetProductStockUseCase stockReader = mock(GetProductStockUseCase.class);
     private final DeactivateProductUseCase deactivateProductUseCase = mock(DeactivateProductUseCase.class);
     private final InvalidateProductCacheUseCase invalidateProductCacheUseCase = mock(InvalidateProductCacheUseCase.class);
+    private final InvalidateProductPopularityListCacheUseCase invalidateProductPopularityListCacheUseCase =
+        mock(InvalidateProductPopularityListCacheUseCase.class);
     private final GetProductsUseCase getProductsUseCase = mock(GetProductsUseCase.class);
     private final RefreshProductPopularitySnapshotUseCase refreshProductPopularitySnapshotUseCase =
         mock(RefreshProductPopularitySnapshotUseCase.class);
@@ -64,7 +67,7 @@ class ProductServiceTest {
         couponTargetReader, couponReader, bestCouponReader, mock(GetRestockCandidatesUseCase.class),
         mock(CreateProductRestockUseCase.class),
         mock(GetReceivableRestocksUseCase.class), mock(ReceiveProductRestockUseCase.class),
-        detailReader, stockReader, deactivateProductUseCase, invalidateProductCacheUseCase);
+        detailReader, stockReader, deactivateProductUseCase, invalidateProductCacheUseCase, invalidateProductPopularityListCacheUseCase);
 
     @Test
     void 상품_상세에_관련_활성_쿠폰_ID만_연결한다() {
@@ -130,10 +133,21 @@ class ProductServiceTest {
     }
 
     @Test
-    void 인기_스냅샷_갱신을_UseCase에_위임한다() {
+    void 인기_스냅샷을_갱신한_뒤_인기순_목록_캐시를_무효화한다() {
         productService.refreshProductPopularitySnapshot();
 
-        verify(refreshProductPopularitySnapshotUseCase).execute();
+        final InOrder order = inOrder(refreshProductPopularitySnapshotUseCase, invalidateProductPopularityListCacheUseCase);
+        order.verify(refreshProductPopularitySnapshotUseCase).execute();
+        order.verify(invalidateProductPopularityListCacheUseCase).execute();
+    }
+
+    @Test
+    void 인기_스냅샷_갱신에_실패하면_인기순_목록_캐시를_무효화하지_않는다() {
+        doThrow(new IllegalStateException("DB 오류")).when(refreshProductPopularitySnapshotUseCase).execute();
+
+        assertThatThrownBy(() -> productService.refreshProductPopularitySnapshot()).isInstanceOf(IllegalStateException.class);
+
+        verifyNoInteractions(invalidateProductPopularityListCacheUseCase);
     }
 
     @Test

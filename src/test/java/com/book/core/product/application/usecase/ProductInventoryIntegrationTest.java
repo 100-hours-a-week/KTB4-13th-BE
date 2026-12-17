@@ -7,6 +7,8 @@ import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.product.application.command.DeactivateProductCommand;
 import com.book.core.product.application.command.GetProductDetailCommand;
+import com.book.core.product.application.command.GetProductsCommand;
+import com.book.core.product.application.command.ProductListSort;
 import com.book.core.product.application.command.ProductQuantitiesCommand;
 import com.book.core.product.application.port.ProductDetailCache;
 import com.book.core.product.application.port.ProductDetailRepositoryPort;
@@ -267,6 +269,31 @@ class ProductInventoryIntegrationTest {
         }
 
         assertThat(redisTemplate.hasKey(stockKey(productId))).isFalse();
+    }
+
+    @Test
+    void 인기순_첫_페이지_캐시는_적중_시_DB를_조회하지_않고_스냅샷_갱신과_상품_비활성화_시_무효화된다() {
+        final long firstProductId = insertProduct(10);
+        final long secondProductId = insertProduct(10);
+        productService.refreshProductPopularitySnapshot();
+        final GetProductsCommand command = new GetProductsCommand(null, null, null, ProductListSort.POPULARITY, null, 20);
+
+        final List<String> missSql = sql.capture(() -> productService.getProducts(command));
+        assertThat(missSql).isNotEmpty();
+
+        final List<String> hitSql = sql.capture(() -> productService.getProducts(command));
+        assertThat(hitSql).isEmpty();
+
+        final long thirdProductId = insertProduct(10);
+        assertThat(productService.getProducts(command).items()).extracting(item -> item.itemId()).doesNotContain(thirdProductId);
+
+        productService.refreshProductPopularitySnapshot();
+        assertThat(productService.getProducts(command).items()).extracting(item -> item.itemId())
+            .contains(firstProductId, secondProductId, thirdProductId);
+
+        productService.deactivateProduct(new DeactivateProductCommand(thirdProductId));
+        assertThat(productService.getProducts(command).items()).extracting(item -> item.itemId())
+            .doesNotContain(thirdProductId);
     }
 
     private void assertInactiveProduct(final GetProductDetailCommand command) {

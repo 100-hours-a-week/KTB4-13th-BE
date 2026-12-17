@@ -22,11 +22,23 @@ class RedisProductCacheInvalidator implements ProductCacheInvalidator {
         try {
             // 세대 키와 상세 락 키를 함께 지워 삭제 전에 시작한 요청의 저장과 후속 조회 대기를 막습니다.
             redis.delete(List.of("product:" + id, "product-stock:" + id, "product-cache-generation:" + id, "product-detail-lock:" + id));
+            redis.delete(RedisProductPopularityListCache.GENERATION_KEY);
         } catch (final DataAccessException exception) {
             final String cause = exception.getClass().getSimpleName();
             log.atWarn().addKeyValue("productId", productId).addKeyValue("cause", cause)
                 .log("[PRODUCT] 상품 캐시 삭제에 실패했습니다. productId={}, cause={}", productId, cause);
             throw new CoreException(ErrorCode.PRODUCT_CACHE_UNAVAILABLE, exception);
+        }
+    }
+
+    @Override
+    public void invalidatePopularityList() {
+        try {
+            redis.delete(RedisProductPopularityListCache.GENERATION_KEY);
+        } catch (final DataAccessException exception) {
+            final String cause = exception.getClass().getSimpleName();
+            log.atWarn().addKeyValue("cause", cause)
+                .log("[PRODUCT] 인기순 상품 목록 캐시 무효화에 실패했습니다. cause={}", cause);
         }
     }
 }

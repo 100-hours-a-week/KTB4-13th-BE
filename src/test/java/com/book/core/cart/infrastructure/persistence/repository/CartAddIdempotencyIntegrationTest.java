@@ -8,7 +8,7 @@ import com.book.common.exception.ErrorCode;
 import com.book.core.cart.application.command.AddCartItemCommand;
 import com.book.core.cart.application.port.CartAddRequestRepositoryPort;
 import com.book.core.cart.application.port.CartRepositoryPort;
-import com.book.core.cart.application.usecase.AddCartItemUseCase;
+import com.book.core.cart.application.service.CartService;
 import com.book.core.cart.domain.CartAddRequest;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -58,15 +58,15 @@ class CartAddIdempotencyIntegrationTest {
     CartAddRequestRepositoryPort requests;
 
     @Autowired
-    AddCartItemUseCase add;
+    CartService cartService;
 
     @Test
     void 같은_키를_다시_보내면_한_번만_담는다() {
         final long id = 1_600_000L;
         createCartAndProduct(id, 500);
 
-        add.execute(new AddCartItemCommand(id, id, 2, "key"));
-        add.execute(new AddCartItemCommand(id, id, 2, "key"));
+        cartService.addCartItem(new AddCartItemCommand(id, id, 2, "key"));
+        cartService.addCartItem(new AddCartItemCommand(id, id, 2, "key"));
 
         assertThat(quantity(id)).isEqualTo(2);
         assertThat(keys(id)).containsExactly("key");
@@ -77,8 +77,8 @@ class CartAddIdempotencyIntegrationTest {
         final long id = 1_610_000L;
         createCartAndProduct(id, 500);
 
-        add.execute(new AddCartItemCommand(id, id, 2, "key"));
-        add.execute(new AddCartItemCommand(id, id, 2, "KEY"));
+        cartService.addCartItem(new AddCartItemCommand(id, id, 2, "key"));
+        cartService.addCartItem(new AddCartItemCommand(id, id, 2, "KEY"));
 
         assertThat(quantity(id)).isEqualTo(4);
     }
@@ -87,9 +87,10 @@ class CartAddIdempotencyIntegrationTest {
     void 처리한_키에_다른_수량을_보내면_거부하고_수량을_유지한다() {
         final long id = 1_620_000L;
         createCartAndProduct(id, 500);
-        add.execute(new AddCartItemCommand(id, id, 2, "key"));
+        cartService.addCartItem(new AddCartItemCommand(id, id, 2, "key"));
 
-        assertThatThrownBy(() -> add.execute(new AddCartItemCommand(id, id, 3, "key"))).isInstanceOfSatisfying(CoreException.class,
+        assertThatThrownBy(() -> cartService.addCartItem(new AddCartItemCommand(id, id, 3, "key"))).isInstanceOfSatisfying(
+            CoreException.class,
             (final CoreException exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));
 
         assertThat(quantity(id)).isEqualTo(2);
@@ -100,13 +101,14 @@ class CartAddIdempotencyIntegrationTest {
         final long id = 1_630_000L;
         createCartAndProduct(id, 1);
 
-        assertThatThrownBy(() -> add.execute(new AddCartItemCommand(id, id, 2, "key"))).isInstanceOfSatisfying(CoreException.class,
+        assertThatThrownBy(() -> cartService.addCartItem(new AddCartItemCommand(id, id, 2, "key"))).isInstanceOfSatisfying(
+            CoreException.class,
             (final CoreException exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.INSUFFICIENT_PRODUCT_STOCK));
         assertThat(keys(id)).isEmpty();
 
         jdbc.update("UPDATE products SET stock_quantity = 2 WHERE id = ?", id);
         jdbc.update("UPDATE product_inventory SET on_hand_quantity = 2 WHERE product_id = ?", id);
-        add.execute(new AddCartItemCommand(id, id, 2, "key"));
+        cartService.addCartItem(new AddCartItemCommand(id, id, 2, "key"));
 
         assertThat(quantity(id)).isEqualTo(2);
         assertThat(keys(id)).containsExactly("key");
@@ -129,7 +131,7 @@ class CartAddIdempotencyIntegrationTest {
                             assertThat(carts.findByUserId(id)).isPresent();
                             ready.countDown();
                             await(start);
-                            add.execute(command);
+                            cartService.addCartItem(command);
                         });
                     } catch (final OptimisticLockingFailureException conflict) {
                         conflicts.incrementAndGet();
@@ -148,7 +150,7 @@ class CartAddIdempotencyIntegrationTest {
         assertThat(conflicts.get()).isEqualTo(1);
         assertThat(quantity(id)).isEqualTo(2);
 
-        add.execute(command);
+        cartService.addCartItem(command);
 
         assertThat(quantity(id)).isEqualTo(2);
         assertThat(keys(id)).containsExactly("key");
@@ -164,7 +166,7 @@ class CartAddIdempotencyIntegrationTest {
         createKey(id, "recent", LocalDateTime.now().minusHours(23));
         createKey(otherId, "old", LocalDateTime.now().minusHours(25));
 
-        add.execute(new AddCartItemCommand(id, id, 1, "new"));
+        cartService.addCartItem(new AddCartItemCommand(id, id, 1, "new"));
 
         assertThat(keys(id)).containsExactlyInAnyOrder("recent", "new");
         assertThat(keys(otherId)).containsExactly("old");
@@ -179,8 +181,8 @@ class CartAddIdempotencyIntegrationTest {
 
         try (final ExecutorService executor = Executors.newSingleThreadExecutor()) {
             transaction().executeWithoutResult((final TransactionStatus status) -> {
-                add.execute(new AddCartItemCommand(id, id, 1, "key"));
-                CompletableFuture.runAsync(() -> add.execute(new AddCartItemCommand(otherId, otherId, 1, "key")), executor)
+                cartService.addCartItem(new AddCartItemCommand(id, id, 1, "key"));
+                CompletableFuture.runAsync(() -> cartService.addCartItem(new AddCartItemCommand(otherId, otherId, 1, "key")), executor)
                     .orTimeout(10, TimeUnit.SECONDS).join();
             });
         }

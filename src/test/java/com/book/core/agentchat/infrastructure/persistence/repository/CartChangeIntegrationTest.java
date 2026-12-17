@@ -19,9 +19,8 @@ import com.book.core.agentchat.domain.CartChangeOperation;
 import com.book.core.cart.application.command.AddCartItemCommand;
 import com.book.core.cart.application.command.ModifyCartItemCommand;
 import com.book.core.cart.application.result.GetCartItemResult;
-import com.book.core.cart.application.usecase.AddCartItemUseCase;
+import com.book.core.cart.application.service.CartService;
 import com.book.core.cart.application.usecase.GetCartUseCase;
-import com.book.core.cart.application.usecase.ModifyCartItemUseCase;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -83,9 +82,7 @@ class CartChangeIntegrationTest {
     @Autowired
     private GetCartUseCase getCart;
     @Autowired
-    private AddCartItemUseCase add;
-    @Autowired
-    private ModifyCartItemUseCase modify;
+    private CartService cartService;
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
@@ -123,8 +120,8 @@ class CartChangeIntegrationTest {
 
     @Test
     void 여러_상품의_추가_수량대체_삭제와_성공기록을_함께_확정한다() {
-        add.execute(new AddCartItemCommand(userId, firstProductId, 3));
-        add.execute(new AddCartItemCommand(userId, secondProductId, 1));
+        cartService.addCartItem(new AddCartItemCommand(userId, firstProductId, 3));
+        cartService.addCartItem(new AddCartItemCommand(userId, secondProductId, 1));
         final long thirdProductId = userId + 3;
         createProduct(thirdProductId, 100);
         final Long requestId = prepare.prepareDirect(command("mixed",
@@ -167,10 +164,10 @@ class CartChangeIntegrationTest {
 
     @Test
     void 기준_수량이_바뀌면_직접_지시도_전체_거절한다() {
-        add.execute(new AddCartItemCommand(userId, firstProductId, 3));
+        cartService.addCartItem(new AddCartItemCommand(userId, firstProductId, 3));
         final Long requestId = prepare.prepareDirect(command("quantity",
             List.of(line(CartChangeOperation.UPDATE, firstProductId, 3, 2), line(CartChangeOperation.ADD, secondProductId, 0, 1))));
-        modify.execute(new ModifyCartItemCommand(userId, cartItemId(firstProductId), 5));
+        cartService.modifyCartItem(new ModifyCartItemCommand(userId, cartItemId(firstProductId), 5));
 
         final CartChangeResult result = execute.execute(userId, requestId);
 
@@ -197,7 +194,7 @@ class CartChangeIntegrationTest {
     @Test
     void 같은_키의_같은_의도는_새_관측값으로_첫_기준을_덮어쓰지_않는다() {
         final Long requestId = prepare.prepareDirect(command("first-basis", List.of(line(CartChangeOperation.ADD, firstProductId, 0, 2))));
-        add.execute(new AddCartItemCommand(userId, firstProductId, 5));
+        cartService.addCartItem(new AddCartItemCommand(userId, firstProductId, 5));
 
         final Long retryRequestId =
             prepare.prepareDirect(command("first-basis", List.of(line(CartChangeOperation.ADD, firstProductId, 5, 2))));
@@ -254,11 +251,11 @@ class CartChangeIntegrationTest {
 
     @Test
     void 응답_유실_후_재전송은_일반_화면의_후속_변경을_보존하고_과거_성공을_반환한다() {
-        add.execute(new AddCartItemCommand(userId, firstProductId, 3));
+        cartService.addCartItem(new AddCartItemCommand(userId, firstProductId, 3));
         final Long requestId =
             prepare.prepareDirect(command("lost-response", List.of(line(CartChangeOperation.UPDATE, firstProductId, 3, 2))));
         final CartChangeResult applied = execute.execute(userId, requestId);
-        modify.execute(new ModifyCartItemCommand(userId, cartItemId(firstProductId), 5));
+        cartService.modifyCartItem(new ModifyCartItemCommand(userId, cartItemId(firstProductId), 5));
         when(clock.instant()).thenReturn(NOW.plusSeconds(3600));
 
         final CartChangeResult replay = execute.execute(userId, requestId);
@@ -298,7 +295,7 @@ class CartChangeIntegrationTest {
         final Long proposalId =
             prepare.createProposal(command("expired-success", List.of(line(CartChangeOperation.ADD, firstProductId, 0, 2))));
         final CartChangeResult applied = execute.confirm(userId, proposalId, "confirmed");
-        modify.execute(new ModifyCartItemCommand(userId, cartItemId(firstProductId), 5));
+        cartService.modifyCartItem(new ModifyCartItemCommand(userId, cartItemId(firstProductId), 5));
         when(clock.instant()).thenReturn(NOW.plusSeconds(86400));
 
         final CartChangeResult sameKey = execute.confirm(userId, proposalId, "confirmed");
@@ -316,13 +313,13 @@ class CartChangeIntegrationTest {
 
     @Test
     void 제안_기준이_달라지면_무효화하고_같은_키는_같은_거절을_재생한다() {
-        add.execute(new AddCartItemCommand(userId, firstProductId, 3));
+        cartService.addCartItem(new AddCartItemCommand(userId, firstProductId, 3));
         final Long proposalId =
             prepare.createProposal(command("invalidated", List.of(line(CartChangeOperation.UPDATE, firstProductId, 3, 2))));
-        modify.execute(new ModifyCartItemCommand(userId, cartItemId(firstProductId), 5));
+        cartService.modifyCartItem(new ModifyCartItemCommand(userId, cartItemId(firstProductId), 5));
 
         final CartChangeResult rejected = execute.confirm(userId, proposalId, "confirm-conflict");
-        modify.execute(new ModifyCartItemCommand(userId, cartItemId(firstProductId), 3));
+        cartService.modifyCartItem(new ModifyCartItemCommand(userId, cartItemId(firstProductId), 3));
         final CartChangeResult replay = execute.confirm(userId, proposalId, "confirm-conflict");
         final CartChangeResult otherKey = execute.confirm(userId, proposalId, "confirm-invalidated");
 
@@ -355,7 +352,7 @@ class CartChangeIntegrationTest {
 
     @Test
     void ISBN이_없고_상품과_도서가_삭제되어도_가격과_재고_없이_제거한다() {
-        add.execute(new AddCartItemCommand(userId, firstProductId, 3));
+        cartService.addCartItem(new AddCartItemCommand(userId, firstProductId, 3));
         jdbc.update("UPDATE products SET deleted_at = CURRENT_TIMESTAMP(6) WHERE id = ?", firstProductId);
         jdbc.update("UPDATE product_inventory SET on_hand_quantity = 0 WHERE product_id = ?", firstProductId);
         jdbc.update("UPDATE books SET deleted_at = CURRENT_TIMESTAMP(6) WHERE id = ?", firstProductId + 1000000);
@@ -476,7 +473,7 @@ class CartChangeIntegrationTest {
         for (int index = 0; index < 30; index++) {
             final long productId = userId + 100 + index;
             createProduct(productId, 100);
-            add.execute(new AddCartItemCommand(userId, productId, 1));
+            cartService.addCartItem(new AddCartItemCommand(userId, productId, 1));
         }
         final Long overLimit = prepare.prepareDirect(command("over-limit", List.of(line(CartChangeOperation.ADD, firstProductId, 0, 2))));
         assertThat(execute.execute(userId, overLimit).rejection()).isEqualTo(ErrorCode.CART_ITEM_LIMIT_EXCEEDED);

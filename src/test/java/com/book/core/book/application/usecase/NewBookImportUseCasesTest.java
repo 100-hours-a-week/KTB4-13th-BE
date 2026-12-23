@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -49,6 +50,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 
 @ExtendWith(MockitoExtension.class)
@@ -89,7 +91,7 @@ class NewBookImportUseCasesTest {
     }
 
     @Test
-    void 호출_제한을_만나면_남은_ISBN을_조회하지_않는다() {
+    void 호출_제한을_만나면_남은_ISBN을_조회하지_않고_다시_시도할_수_있게_남긴다() {
         when(collection.collect(TODAY)).thenReturn(List.of(CANDIDATE, OTHER_CANDIDATE));
         when(details.findDetail(ISBN)).thenReturn(new NewBookDetailLookupResult(NewBookImportOutcome.RATE_LIMITED, 1));
 
@@ -97,6 +99,8 @@ class NewBookImportUseCasesTest {
 
         verify(details).findDetail(ISBN);
         verifyNoMoreInteractions(details);
+        verify(completion, never()).complete(any());
+        verify(notifier).send(argThat(NewBookImportReport::failed));
     }
 
     @Test
@@ -110,7 +114,7 @@ class NewBookImportUseCasesTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = NewBookImportOutcome.class, names = {"MISSING_DETAIL", "BUDGET_EXHAUSTED", "RATE_LIMITED"})
+    @EnumSource(value = NewBookImportOutcome.class, names = {"MISSING_DETAIL", "BUDGET_EXHAUSTED"})
     void 정상_종료와_호출_한도_소진은_오늘_배치를_끝낸다(final NewBookImportOutcome outcome) {
         runBatchWith(outcome, 1);
 
@@ -124,6 +128,16 @@ class NewBookImportUseCasesTest {
         assertThatThrownBy(() -> service().importNewBooks(TODAY)).isInstanceOf(NewBookCollectorException.class);
 
         verify(completion).complete(TODAY);
+    }
+
+    @Test
+    void 요청_거부의_완료_기록이_실패해도_원래_예외를_던진다() {
+        final NewBookCollectorException rejected = new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, "011");
+        final DataAccessResourceFailureException completionFailure = new DataAccessResourceFailureException("db down");
+        when(collection.collect(TODAY)).thenThrow(rejected);
+        doThrow(completionFailure).when(completion).complete(TODAY);
+
+        assertThatThrownBy(() -> service().importNewBooks(TODAY)).isSameAs(rejected).hasSuppressedException(completionFailure);
     }
 
     @Test

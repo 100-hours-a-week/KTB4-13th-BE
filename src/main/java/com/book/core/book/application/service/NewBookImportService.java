@@ -55,9 +55,13 @@ public class NewBookImportService {
         } catch (final RuntimeException exception) {
             if (exception instanceof NewBookCollectorException collectorException) {
                 run.failureReason = collectorException.summary();
-                // 인증키 오류 같은 요청 거부는 다시 시도해도 결과가 같으므로 그날 배치를 끝냅니다.
+                // 인증키 오류는 다시 시도해도 결과가 같으므로 그날 배치를 끝냅니다.
                 if (collectorException.reason() == NewBookCollectorFailureReason.REJECTED) {
-                    completion.complete(today);
+                    try {
+                        completion.complete(today);
+                    } catch (final RuntimeException completionFailure) {
+                        collectorException.addSuppressed(completionFailure);
+                    }
                 }
             } else {
                 run.failureReason = exception.getClass().getSimpleName();
@@ -95,7 +99,11 @@ public class NewBookImportService {
                 }
                 final NewBookImportOutcome outcome = importBook(candidate, run);
                 run.outcomes.merge(outcome, 1, Integer::sum);
-                if (outcome == NewBookImportOutcome.BUDGET_EXHAUSTED || outcome == NewBookImportOutcome.RATE_LIMITED) {
+                if (outcome == NewBookImportOutcome.BUDGET_EXHAUSTED) {
+                    break;
+                }
+                if (outcome == NewBookImportOutcome.RATE_LIMITED) {
+                    run.failureReason = outcome.description();
                     break;
                 }
                 if (outcome == NewBookImportOutcome.LOOKUP_FAILED) {

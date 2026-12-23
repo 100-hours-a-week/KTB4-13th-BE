@@ -50,10 +50,8 @@ class NewBookCollectorClientConfiguration {
                 if (response.getStatusCode().isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS)) {
                     throw new NewBookCollectorException(NewBookCollectorFailureReason.RATE_LIMIT);
                 }
-                if (response.getStatusCode().is5xxServerError()) {
-                    throw new NewBookCollectorException(NewBookCollectorFailureReason.TEMPORARY);
-                }
-                throw new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED);
+                // 두 API 모두 인증키 오류를 HTTP 200 본문으로 주므로 4xx도 다시 시도할 수 있는 오류로 봅니다.
+                throw new NewBookCollectorException(NewBookCollectorFailureReason.TEMPORARY);
             }).build();
         return HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient)).build().createClient(type);
     }

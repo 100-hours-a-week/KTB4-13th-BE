@@ -69,7 +69,7 @@ class NewBookCollectorClientTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"429, RATE_LIMIT", "500, TEMPORARY", "503, TEMPORARY", "400, REJECTED", "403, REJECTED"})
+    @CsvSource({"429, RATE_LIMIT", "500, TEMPORARY", "503, TEMPORARY", "400, TEMPORARY", "403, TEMPORARY"})
     void HTTP_상태를_실패_사유로_분류하고_응답이나_키를_예외에_담지_않는다(final int status, final NewBookCollectorFailureReason reason) {
         respond("/api/srchDtlList", status, "external response");
         final var client = jeongboNaru("sensitive-key");

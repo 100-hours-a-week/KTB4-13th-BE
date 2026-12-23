@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +27,8 @@ import org.springframework.web.client.RestClientException;
 class NewBookCollectorAdapter implements NewBookCollector {
     private static final int PAGE_SIZE = 100;
     private static final String MISSING_ISBN_ERROR_CODE = "isbnMpngErr";
+    private static final Set<String> NATIONAL_LIBRARY_KEY_ERROR_CODES = Set.of("010", "011");
+    private static final Set<String> JEONGBO_NARU_KEY_ERROR_CODES = Set.of("authErr");
     private final NationalLibraryClient nationalLibrary;
     private final JeongboNaruClient jeongboNaru;
     private final NewBookImportMetrics metrics;
@@ -67,7 +70,7 @@ class NewBookCollectorAdapter implements NewBookCollector {
             if (MISSING_ISBN_ERROR_CODE.equals(body.errCode())) {
                 return Optional.empty();
             }
-            throw new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, body.errCode());
+            throw bodyError(JEONGBO_NARU_KEY_ERROR_CODES, body.errCode());
         }
         if (body.detail() == null) {
             return Optional.empty();
@@ -80,7 +83,7 @@ class NewBookCollectorAdapter implements NewBookCollector {
     private int totalCount(final NationalLibraryResponse response, final int pageNumber) {
         if ("ERROR".equals(response.result())) {
             metrics.recordExternalError("national_library", response.errorCode());
-            throw new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, response.errorCode());
+            throw bodyError(NATIONAL_LIBRARY_KEY_ERROR_CODES, response.errorCode());
         }
         final int totalCount;
         try {
@@ -93,6 +96,14 @@ class NewBookCollectorAdapter implements NewBookCollector {
             throw new NewBookCollectorException(NewBookCollectorFailureReason.TEMPORARY);
         }
         return totalCount;
+    }
+
+    /** 인증키 오류로 확인된 코드만 요청 거부로 봅니다. 나머지 코드는 다시 시도할 수 있는 오류로 봅니다. */
+    private static NewBookCollectorException bodyError(final Set<String> keyErrorCodes, final String errorCode) {
+        if (errorCode != null && keyErrorCodes.contains(errorCode)) {
+            return new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, errorCode);
+        }
+        return new NewBookCollectorException(NewBookCollectorFailureReason.TEMPORARY, errorCode);
     }
 
     private static NewBookCandidate toCandidate(final NationalLibraryResponse.Book book) {

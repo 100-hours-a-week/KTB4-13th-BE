@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
@@ -36,6 +37,7 @@ public class CouponIssuePolicyCacheAdapter implements CouponCacheRepositoryPort 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
     private final CacheProperties cacheProperties;
+    private final CouponPolicyLoadSignal loadSignal;
 
     private final ExecutorService backgroundExecutor = Executors.newFixedThreadPool(4, (final Runnable runnable) -> {
         final Thread thread = new Thread(runnable, "coupon-cache-swr-refresh");
@@ -84,7 +86,7 @@ public class CouponIssuePolicyCacheAdapter implements CouponCacheRepositoryPort 
                 case "LOAD" -> {
                     return new CouponIssueState(fillCache(couponId, cacheKey, lockKey, token, loader), Stock.UNKNOWN);
                 }
-                case "WAIT" -> waitBackoff();
+                case "WAIT" -> loadSignal.await(cacheKey, WAIT_BACKOFF_MS);
                 default -> throw new IllegalStateException("예상치 못한 Lua 결과: " + result.getFirst());
             }
         }
@@ -106,14 +108,14 @@ public class CouponIssuePolicyCacheAdapter implements CouponCacheRepositoryPort 
         final String token,
         final Supplier<CouponIssuePolicy> loader
     ) {
+        final CouponIssuePolicy policy;
         boolean cacheFilled = false;
         try {
-            final CouponIssuePolicy policy = loader.get();
+            policy = loader.get();
             redisTemplate.<String, String>opsForHash().putAll(cacheKey,
                 Map.of("value", objectMapper.writeValueAsString(policy), "fetchedAtMs", String.valueOf(Instant.now().toEpochMilli())));
             redisTemplate.expire(cacheKey, Duration.ofMillis(cacheProperties.ttlMs()));
             cacheFilled = true;
-            return policy;
         } finally {
             try {
                 runForLong(redisTemplate, releaseLockScript, List.of(lockKey), token);
@@ -126,6 +128,25 @@ public class CouponIssuePolicyCacheAdapter implements CouponCacheRepositoryPort 
                     .log("[COUPON] 발급 정책 캐시의 락 해제에 실패했습니다. couponId={}, cause={}", couponId, cause);
             }
         }
+        publishLoaded(couponId, cacheKey);
+        return policy;
+    }
+
+    /**
+     * 캐시 저장 완료를 다른 인스턴스의 대기 요청에 알립니다.<br>
+     * 알림이 실패해도 대기 요청은 제한 시간 뒤 Redis를 다시 조회하므로 저장한 정책을 그대로 반환합니다.
+     */
+    private void publishLoaded(final Long couponId, final String cacheKey) {
+        if (!cacheProperties.pubsubEnabled()) {
+            return;
+        }
+        try {
+            redisTemplate.convertAndSend(CouponPolicyLoadSignal.CHANNEL, cacheKey);
+        } catch (final DataAccessException exception) {
+            final String cause = exception.getClass().getSimpleName();
+            log.atWarn().addKeyValue("couponId", couponId).addKeyValue("cause", cause)
+                .log("[COUPON] 발급 정책 캐시의 저장 완료 알림을 보내지 못했습니다. couponId={}, cause={}", couponId, cause);
+        }
     }
 
     /**
@@ -135,17 +156,5 @@ public class CouponIssuePolicyCacheAdapter implements CouponCacheRepositoryPort 
     @PreDestroy
     void stopRefreshExecutor() {
         backgroundExecutor.shutdown();
-    }
-
-    /**
-     * 캐시 조회 시 다른 스레드가 갱신 중이면 일정 시간 대기 후 재시도합니다.
-     */
-    private void waitBackoff() {
-        try {
-            Thread.sleep(WAIT_BACKOFF_MS);
-        } catch (final InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(exception);
-        }
     }
 }

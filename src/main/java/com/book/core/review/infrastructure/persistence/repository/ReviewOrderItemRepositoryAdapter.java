@@ -3,6 +3,7 @@ package com.book.core.review.infrastructure.persistence.repository;
 import com.book.core.order.domain.OrderStatus;
 import com.book.core.review.application.port.ReviewOrderItemRepositoryPort;
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -23,6 +24,6 @@ class ReviewOrderItemRepositoryAdapter implements ReviewOrderItemRepositoryPort 
             .select(orderItem.id).from(orderItem).join(orderItem.order, order).where(order.deletedAt.isNull(), order.userId.eq(userId),
                 order.status.in(OrderStatus.PAID, OrderStatus.PARTIAL_CANCELED), order.paidAt.goe(fromDate), orderItem.deletedAt.isNull(),
                 orderItem.productId.eq(productId), orderItem.canceledQuantity.lt(orderItem.quantity.longValue()))
-            .orderBy(orderItem.id.asc()).fetch();
+            .orderBy(orderItem.id.asc()).setLockMode(LockModeType.PESSIMISTIC_WRITE).fetch();
     }
 }

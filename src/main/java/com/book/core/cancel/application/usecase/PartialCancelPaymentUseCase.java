@@ -3,6 +3,7 @@ package com.book.core.cancel.application.usecase;
 import com.book.common.annotation.UseCase;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
+import com.book.core.cancel.application.event.OrderItemsFullyRefunded;
 import com.book.core.cancel.application.port.CancelBalanceRepositoryPort;
 import com.book.core.cancel.application.port.CancelRepositoryPort;
 import com.book.core.cancel.domain.Cancel;
@@ -27,9 +28,11 @@ import com.book.core.point.domain.PointAmount;
 import com.book.core.point.domain.enums.PointType;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.List;
 import com.book.core.payment.application.result.CanceledPaymentResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 @UseCase
@@ -47,6 +50,7 @@ public class PartialCancelPaymentUseCase {
     private final GetOrderItemForCancelUseCase getOrderItemForCancelUseCase;
     private final Clock clock;
     private final RequestProfileSyncUseCase requestProfileSync;
+    private final ApplicationEventPublisher events;
 
     @Transactional
     public Long execute(final PartialCancelAction action, final CancelCalculated calculated, final CanceledPaymentResult result) {
@@ -63,6 +67,9 @@ public class PartialCancelPaymentUseCase {
         }
         if (calculated.isRestoreCoupon()) {
             revertOwnedCouponUseCase.execute(payment.ownedCouponId());
+        }
+        if (targetItem.isAllCanceled()) {
+            events.publishEvent(new OrderItemsFullyRefunded(order.userId(), List.of(targetItem.id())));
         }
         if (calculated.pointAmount().compareTo(BigDecimal.ZERO) > 0) {
             earnPointUseCase.execute(payment.userId(), PointType.PAYMENT, payment.id(), calculated.pointAmount());

@@ -99,6 +99,7 @@ class CancelIntegrationTest {
     @Test
     void 주문_전체취소는_리뷰를_숨기고_포인트를_한번만_회수한다() {
         final long userId = 10031L;
+        jdbc.update("INSERT INTO users (id, nickname) VALUES (?, ?)", userId, "환불리뷰" + userId);
         final Order order = fixture(userId, 3, false, false);
         final ReviewTarget target = new ReviewTarget(ReviewTargetType.PRODUCT, 1000000L + userId);
         final Long reviewId = addReview(userId, target);
@@ -116,6 +117,7 @@ class CancelIntegrationTest {
     @Test
     void 마지막_구매_수량을_환불할_때만_리뷰를_숨기고_기존_환불_리뷰는_유지한다() {
         final long userId = 10032L;
+        jdbc.update("INSERT INTO users (id, nickname) VALUES (?, ?)", userId, "환불리뷰" + userId);
         final long previousUserId = 10033L;
         final Order order = fixture(userId, 3, false, false);
         final Order previousOrder = fixture(previousUserId, 3, false, false);

@@ -2,6 +2,7 @@ package com.book.core.book.infrastructure.persistence.repository;
 
 import com.book.core.book.application.result.NewBookCandidate;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -9,6 +10,8 @@ import static org.mockito.Mockito.when;
 
 import com.book.core.book.application.port.BookRepositoryPort;
 import com.book.core.book.application.port.NewBookCollector;
+import com.book.core.book.application.port.NewBookCollectorException;
+import com.book.core.book.application.port.NewBookCollectorFailureReason;
 import com.book.core.book.application.result.BookDetail;
 import com.book.core.book.application.service.NewBookImportService;
 import java.time.LocalDate;
@@ -65,6 +68,7 @@ class NewBookImportIntegrationTest {
     void resetCatalog() {
         jdbc.update("DELETE FROM books WHERE imported_isbn13 IN (?, ?)", ISBN_A, ISBN_B);
         jdbc.update("UPDATE book_detail_call_budget SET quota_day = NULL, calls = 0 WHERE id = 1");
+        jdbc.update("DELETE FROM new_book_import_completion");
         when(collector.collectCandidates(any(), any())).thenReturn(
             List.of(new NewBookCandidate(ISBN_A, PUBLISHED_AT_A), new NewBookCandidate(ISBN_B, TODAY.minusDays(2))));
     }
@@ -82,6 +86,20 @@ class NewBookImportIntegrationTest {
         assertThat(books.existsByIsbn13(ISBN_A)).isTrue();
         verify(collector, times(2)).findDetail(ISBN_A);
         verify(collector).findDetail(ISBN_B);
+    }
+
+    @Test
+    void 끝난_날은_건너뛰고_실패한_날은_다시_실행한다() {
+        when(collector.findDetail(any())).thenReturn(Optional.of(DETAIL));
+        when(collector.collectCandidates(any(), any())).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.TEMPORARY))
+            .thenReturn(List.of(new NewBookCandidate(ISBN_A, PUBLISHED_AT_A)));
+
+        assertThatThrownBy(() -> imports.importNewBooks(TODAY)).isInstanceOf(NewBookCollectorException.class);
+        imports.importNewBooks(TODAY);
+        imports.importNewBooks(TODAY);
+
+        verify(collector, times(2)).collectCandidates(any(), any());
+        assertThat(books.existsByIsbn13(ISBN_A)).isTrue();
     }
 
     @Test

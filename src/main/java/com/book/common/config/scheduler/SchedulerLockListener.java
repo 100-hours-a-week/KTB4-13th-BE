@@ -15,6 +15,11 @@ public class SchedulerLockListener implements LockingTaskExecutorListener {
     public static void registerLock(final MeterRegistry registry, final String lockName) {
         attempts(registry, lockName, "acquired");
         attempts(registry, lockName, "not_acquired");
+        extendFailures(registry, lockName);
+    }
+
+    static Counter extendFailures(final MeterRegistry registry, final String lockName) {
+        return registry.counter("scheduler.lock.extend.failures", "lock_name", lockName);
     }
 
     @Override

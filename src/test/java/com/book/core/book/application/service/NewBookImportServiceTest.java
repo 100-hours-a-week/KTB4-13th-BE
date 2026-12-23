@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.book.core.book.application.port.NewBookImportCompletion;
 import com.book.core.book.application.port.NewBookImportNotifier;
 import com.book.core.book.application.result.BookDetail;
 import com.book.core.book.application.result.NewBookCandidate;
@@ -21,6 +22,7 @@ import com.book.core.book.application.result.NewBookImportReport;
 import com.book.core.book.application.usecase.CollectNewBooksUseCase;
 import com.book.core.book.application.usecase.FindNewBookDetailUseCase;
 import com.book.core.book.application.usecase.RegisterNewBookUseCase;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -66,7 +68,8 @@ class NewBookImportServiceTest {
             return null;
         }).when(notifier).send(reportCaptor.capture());
 
-        final var service = new NewBookImportService(collection, details, registration, notifier);
+        final var service = new NewBookImportService(collection, details, registration, notifier, mock(NewBookImportCompletion.class),
+            Clock.systemUTC());
         final var logger = (Logger) LoggerFactory.getLogger(NewBookImportService.class);
         final var appender = new ListAppender<ILoggingEvent>();
         appender.start();

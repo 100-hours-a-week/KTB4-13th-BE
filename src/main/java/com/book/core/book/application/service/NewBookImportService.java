@@ -3,6 +3,8 @@ package com.book.core.book.application.service;
 import com.book.common.exception.CoreException;
 import com.book.core.book.application.port.NewBookCollectorException;
 import com.book.core.book.application.port.DuplicateImportedIsbnException;
+import com.book.core.book.application.port.NewBookCollectorFailureReason;
+import com.book.core.book.application.port.NewBookImportCompletion;
 import com.book.core.book.application.port.NewBookImportNotifier;
 import com.book.core.book.application.result.NewBookCandidate;
 import com.book.core.book.application.result.NewBookDetailFound;
@@ -13,6 +15,9 @@ import com.book.core.book.application.usecase.CollectNewBooksUseCase;
 import com.book.core.book.application.usecase.FindNewBookDetailUseCase;
 import com.book.core.book.application.usecase.NewBookDetailRejectedException;
 import com.book.core.book.application.usecase.RegisterNewBookUseCase;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -26,20 +31,34 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class NewBookImportService {
     private static final int MAX_CONSECUTIVE_LOOKUP_FAILURES = 5;
+    static final Duration MAX_RUN_TIME = Duration.ofHours(2);
     private final CollectNewBooksUseCase collectCandidates;
     private final FindNewBookDetailUseCase findNewBookDetail;
     private final RegisterNewBookUseCase registerNewBook;
 
     private final NewBookImportNotifier notifier;
+    private final NewBookImportCompletion completion;
+    private final Clock clock;
 
     public void importNewBooks(final LocalDate today) {
+        if (completion.isCompleted(today)) {
+            log.atInfo().addKeyValue("date", today).log("[BOOK] 오늘 신간 도서 등록 배치가 이미 끝나 건너뜁니다. date={}", today);
+            return;
+        }
         final var run = new NewBookImportRun();
         final String previousRunId = MDC.get("runId");
         try {
             importCandidates(today, run);
+            if (run.failureReason == null) {
+                completion.complete(today);
+            }
         } catch (final RuntimeException exception) {
             if (exception instanceof NewBookCollectorException collectorException) {
                 run.failureReason = collectorException.summary();
+                // 인증키 오류 같은 요청 거부는 다시 시도해도 결과가 같으므로 그날 배치를 끝냅니다.
+                if (collectorException.reason() == NewBookCollectorFailureReason.REJECTED) {
+                    completion.complete(today);
+                }
             } else {
                 run.failureReason = exception.getClass().getSimpleName();
             }
@@ -61,6 +80,7 @@ public class NewBookImportService {
 
     private void importCandidates(final LocalDate today, final NewBookImportRun run) {
         final long startedAt = System.nanoTime();
+        final Instant deadline = clock.instant().plus(MAX_RUN_TIME);
         run.runId = UUID.randomUUID();
         MDC.put("runId", run.runId.toString());
         try {
@@ -69,6 +89,10 @@ public class NewBookImportService {
             run.candidateCount = candidates.size();
             int consecutiveFailures = 0;
             for (final NewBookCandidate candidate : candidates) {
+                if (!clock.instant().isBefore(deadline)) {
+                    run.failureReason = "실행 시간이 상한 %d분을 넘어 중단했습니다.".formatted(MAX_RUN_TIME.toMinutes());
+                    break;
+                }
                 final NewBookImportOutcome outcome = importBook(candidate, run);
                 run.outcomes.merge(outcome, 1, Integer::sum);
                 if (outcome == NewBookImportOutcome.BUDGET_EXHAUSTED || outcome == NewBookImportOutcome.RATE_LIMITED) {

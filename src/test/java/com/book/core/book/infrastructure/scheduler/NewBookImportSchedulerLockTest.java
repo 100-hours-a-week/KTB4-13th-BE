@@ -59,7 +59,7 @@ class NewBookImportSchedulerLockTest {
 
     @Test
     void 최소_점유_시간_안에는_끝난_뒤에도_다시_실행하지_않는다() throws Exception {
-        final var scheduler = start("PT5M");
+        final var scheduler = start("PT1M");
 
         try (var executor = Executors.newSingleThreadExecutor()) {
             executor.submit(scheduler::importNewBooks).get(5, TimeUnit.SECONDS);

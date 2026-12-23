@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -22,6 +25,7 @@ import com.book.core.book.application.port.NewBookDetailCallBudget;
 import com.book.core.book.application.port.BookRepositoryPort;
 import com.book.core.book.application.port.DuplicateImportedIsbnException;
 import com.book.core.book.application.port.NewBookCollector;
+import com.book.core.book.application.port.NewBookImportCompletion;
 import com.book.core.book.application.port.NewBookImportNotifier;
 import com.book.core.book.application.port.NewBookRetryWait;
 import com.book.core.book.application.result.BookDetail;
@@ -34,14 +38,19 @@ import com.book.core.book.application.service.NewBookImportService;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 
 @ExtendWith(MockitoExtension.class)
@@ -68,6 +77,9 @@ class NewBookImportUseCasesTest {
     private RegisterNewBookUseCase registration;
     @Mock
     private NewBookRetryWait retryWait;
+    @Mock
+    private NewBookImportCompletion completion;
+    private Clock clock = Clock.systemUTC();
 
     @Test
     void 최근_30일_후보의_ISBN을_정규화하고_중복은_처음_출간일을_유지한다() {
@@ -79,14 +91,75 @@ class NewBookImportUseCasesTest {
     }
 
     @Test
-    void 호출_제한을_만나면_남은_ISBN을_조회하지_않는다() {
+    void 호출_제한을_만나면_남은_ISBN을_조회하지_않고_다시_시도할_수_있게_남긴다() {
         when(collection.collect(TODAY)).thenReturn(List.of(CANDIDATE, OTHER_CANDIDATE));
         when(details.findDetail(ISBN)).thenReturn(new NewBookDetailLookupResult(NewBookImportOutcome.RATE_LIMITED, 1));
 
-        new NewBookImportService(collection, details, registration, notifier).importNewBooks(TODAY);
+        service().importNewBooks(TODAY);
 
         verify(details).findDetail(ISBN);
         verifyNoMoreInteractions(details);
+        verify(completion, never()).complete(any());
+        verify(notifier).send(argThat(NewBookImportReport::failed));
+    }
+
+    @Test
+    void 오늘_배치가_끝났으면_수집과_알림_없이_건너뛴다() {
+        when(completion.isCompleted(TODAY)).thenReturn(true);
+
+        service().importNewBooks(TODAY);
+
+        verifyNoInteractions(collection, details, notifier);
+        verify(completion, never()).complete(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = NewBookImportOutcome.class, names = {"MISSING_DETAIL", "BUDGET_EXHAUSTED"})
+    void 정상_종료와_호출_한도_소진은_오늘_배치를_끝낸다(final NewBookImportOutcome outcome) {
+        runBatchWith(outcome, 1);
+
+        verify(completion).complete(TODAY);
+    }
+
+    @Test
+    void 요청_거부는_다시_시도해도_같으므로_오늘_배치를_끝낸다() {
+        when(collection.collect(TODAY)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, "011"));
+
+        assertThatThrownBy(() -> service().importNewBooks(TODAY)).isInstanceOf(NewBookCollectorException.class);
+
+        verify(completion).complete(TODAY);
+    }
+
+    @Test
+    void 요청_거부의_완료_기록이_실패해도_원래_예외를_던진다() {
+        final NewBookCollectorException rejected = new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, "011");
+        final DataAccessResourceFailureException completionFailure = new DataAccessResourceFailureException("db down");
+        when(collection.collect(TODAY)).thenThrow(rejected);
+        doThrow(completionFailure).when(completion).complete(TODAY);
+
+        assertThatThrownBy(() -> service().importNewBooks(TODAY)).isSameAs(rejected).hasSuppressedException(completionFailure);
+    }
+
+    @Test
+    void 일시_오류로_실패하면_같은_날_다시_시도할_수_있게_남긴다() {
+        when(collection.collect(TODAY)).thenThrow(new NewBookCollectorException(NewBookCollectorFailureReason.TEMPORARY));
+
+        assertThatThrownBy(() -> service().importNewBooks(TODAY)).isInstanceOf(NewBookCollectorException.class);
+
+        verify(completion, never()).complete(any());
+    }
+
+    @Test
+    void 실행_시간_상한을_넘으면_남은_후보를_조회하지_않고_다시_시도할_수_있게_남긴다() {
+        final Instant start = Instant.parse("2026-11-12T18:00:00Z");
+        clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(start, start, start.plus(Duration.ofHours(3)));
+
+        runBatchWith(NewBookImportOutcome.MISSING_DETAIL, 3);
+
+        verify(details, times(1)).findDetail(any());
+        verify(completion, never()).complete(any());
+        verify(notifier).send(argThat((final NewBookImportReport report) -> report.failureReason().contains("상한 180분")));
     }
 
     @Test
@@ -204,7 +277,7 @@ class NewBookImportUseCasesTest {
         final var rejected = new NewBookCollectorException(NewBookCollectorFailureReason.REJECTED, "authErr");
         when(details.findDetail(ISBN)).thenThrow(new NewBookDetailRejectedException(rejected, 2));
 
-        assertThatThrownBy(() -> new NewBookImportService(collection, details, registration, notifier).importNewBooks(TODAY))
+        assertThatThrownBy(() -> service().importNewBooks(TODAY))
             .isSameAs(rejected);
         verify(details).findDetail(ISBN);
         verifyNoMoreInteractions(details);
@@ -216,6 +289,7 @@ class NewBookImportUseCasesTest {
         runBatchWith(NewBookImportOutcome.LOOKUP_FAILED, 7);
 
         verify(details, times(5)).findDetail(any());
+        verify(completion, never()).complete(any());
         verify(notifier).send(argThat(NewBookImportReport::failed));
     }
 
@@ -231,7 +305,7 @@ class NewBookImportUseCasesTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            new NewBookImportService(collection, details, registration, notifier).importNewBooks(TODAY);
+            service().importNewBooks(TODAY);
         } finally {
             logger.detachAppender(appender);
             appender.stop();
@@ -254,7 +328,7 @@ class NewBookImportUseCasesTest {
         when(registration.register(CANDIDATE, detail)).thenThrow(new CoreException(ErrorCode.INVALID_REQUEST));
         when(registration.register(OTHER_CANDIDATE, detail)).thenReturn(true);
 
-        new NewBookImportService(collection, details, registration, notifier).importNewBooks(TODAY);
+        service().importNewBooks(TODAY);
 
         verify(notifier).send(argThat((final var report) -> report.outcomes()
             .equals(Map.of(NewBookImportOutcome.STORAGE_REJECTED, 1, NewBookImportOutcome.REGISTERED, 1))));
@@ -267,7 +341,11 @@ class NewBookImportUseCasesTest {
         when(collection.collect(TODAY)).thenReturn(isbns);
         when(details.findDetail(any())).thenReturn(new NewBookDetailLookupResult(outcome, 1));
 
-        new NewBookImportService(collection, details, registration, notifier).importNewBooks(TODAY);
+        service().importNewBooks(TODAY);
+    }
+
+    private NewBookImportService service() {
+        return new NewBookImportService(collection, details, registration, notifier, completion, clock);
     }
 
     private FindNewBookDetailUseCase importer() {

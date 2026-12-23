@@ -16,6 +16,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -98,7 +100,7 @@ class NewBookCollectorAdapterTest {
     }
 
     @Test
-    void 정보나루_오류_응답은_외부_코드를_담아_요청_거부로_분류한다() {
+    void 정보나루_인증키_오류는_외부_코드를_담아_요청_거부로_분류한다() {
         when(jeongboNaru.findBookDetail(FIRST.isbn13()))
             .thenReturn(new JeongboNaruResponse(new JeongboNaruResponse.Body("authErr", "인증정보가 일치하지 않습니다.", null)));
 
@@ -106,6 +108,31 @@ class NewBookCollectorAdapterTest {
             (final var error) -> {
                 assertThat(error.reason()).isEqualTo(NewBookCollectorFailureReason.REJECTED);
                 assertThat(error.externalCode()).isEqualTo("authErr");
+            });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"010, REJECTED", "011, REJECTED", "000, TEMPORARY", "012, TEMPORARY", "999, TEMPORARY", ", TEMPORARY"})
+    void 국중도_오류_코드는_인증키_오류만_요청_거부로_분류한다(final String code, final NewBookCollectorFailureReason reason) {
+        when(nationalLibrary.searchPaperBooks(FROM, THROUGH, 1, 100)).thenReturn(new NationalLibraryResponse("ERROR", code, null, null));
+
+        assertThatThrownBy(() -> collector.collectCandidates(FROM, THROUGH)).isInstanceOfSatisfying(NewBookCollectorException.class,
+            (final NewBookCollectorException error) -> {
+                assertThat(error.reason()).isEqualTo(reason);
+                assertThat(error.externalCode()).isEqualTo(code);
+            });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"unknownErr", ","})
+    void 정보나루의_확인되지_않은_오류는_다시_시도할_수_있는_오류로_분류한다(final String code) {
+        when(jeongboNaru.findBookDetail(FIRST.isbn13()))
+            .thenReturn(new JeongboNaruResponse(new JeongboNaruResponse.Body(code, "오류", null)));
+
+        assertThatThrownBy(() -> collector.findDetail(FIRST.isbn13())).isInstanceOfSatisfying(NewBookCollectorException.class,
+            (final NewBookCollectorException error) -> {
+                assertThat(error.reason()).isEqualTo(NewBookCollectorFailureReason.TEMPORARY);
+                assertThat(error.externalCode()).isEqualTo(code);
             });
     }
 

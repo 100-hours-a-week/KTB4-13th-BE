@@ -22,6 +22,8 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -31,11 +33,21 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.connection.Message;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.listener.ChannelTopic;
+import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -112,6 +124,182 @@ class CouponIssuePolicyCacheIntegrationTest {
     }
 
     @Test
+    void 다른_인스턴스가_캐시를_저장하면_구독한_대기_요청에_알림이_전달된다() throws Exception {
+        final String cacheKey = "coupon:201:issue-policy";
+        final CouponPolicyLoadSignal followerSignal = new CouponPolicyLoadSignal();
+        final LettuceConnectionFactory followerConnection = connect(redis.getMappedPort(6379));
+        final RedisMessageListenerContainer listener = startListener(followerConnection, followerSignal, new CountDownLatch(1));
+        final CouponIssuePolicyCacheAdapter owner = pubsubCache(redisTemplate, new CouponPolicyLoadSignal());
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            final long startedAt = System.nanoTime();
+            final Future<?> waiting = executor.submit(() -> followerSignal.await(cacheKey, 5_000));
+            awaitWaiting(followerSignal, cacheKey);
+
+            owner.getOrLoad(201L, () -> POLICY);
+
+            waiting.get(1, TimeUnit.SECONDS);
+            assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(1));
+        } finally {
+            listener.destroy();
+            followerConnection.destroy();
+            owner.stopRefreshExecutor();
+        }
+    }
+
+    @Test
+    void 구독을_켜면_애플리케이션_준비_뒤_구독을_시작해_다른_인스턴스의_저장_알림을_받는다() {
+        final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+            .withUserConfiguration(CouponPolicyLoadSignalConfig.class)
+            .withBean(CouponPolicyLoadSignal.class)
+            .withBean(RedisConnectionFactory.class, () -> connect(redis.getMappedPort(6379)))
+            .withBean("notificationRedisListener", RedisMessageListenerContainer.class, () -> {
+                final RedisMessageListenerContainer other = new RedisMessageListenerContainer();
+                other.setConnectionFactory(connectionFactory);
+                other.setAutoStartup(false);
+                return other;
+            })
+            .withPropertyValues("coupon.cache.pubsub-enabled=true");
+
+        contextRunner.run((final AssertableApplicationContext context) -> {
+            final RedisMessageListenerContainer listener = context.getBean("couponPolicyLoadListener", RedisMessageListenerContainer.class);
+            final CouponPolicyLoadSignal signal = context.getBean(CouponPolicyLoadSignal.class);
+            final CouponIssuePolicyCacheAdapter owner = pubsubCache(redisTemplate, new CouponPolicyLoadSignal());
+            assertThat(listener.isRunning()).isFalse();
+
+            context.publishEvent(new ApplicationReadyEvent(new SpringApplication(), new String[0], context.getSourceApplicationContext(),
+                Duration.ZERO));
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!listener.isListening() && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertThat(listener.isListening()).isTrue();
+
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final long startedAt = System.nanoTime();
+                final Future<?> waiting = executor.submit(() -> signal.await("coupon:206:issue-policy", 5_000));
+                awaitWaiting(signal, "coupon:206:issue-policy");
+
+                owner.getOrLoad(206L, () -> POLICY);
+
+                waiting.get(1, TimeUnit.SECONDS);
+                assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(1));
+            } finally {
+                owner.stopRefreshExecutor();
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"202,true", "203,false"})
+    void 알림_구독_여부와_관계없이_대기_요청은_한_번_로딩한_정책을_읽는다(final long couponId, final boolean subscribed) throws Exception {
+        final String cacheKey = "coupon:" + couponId + ":issue-policy";
+        final CouponPolicyLoadSignal followerSignal = new CouponPolicyLoadSignal();
+        RedisMessageListenerContainer listener = null;
+        if (subscribed) {
+            listener = startListener(connectionFactory, followerSignal, new CountDownLatch(1));
+        }
+        final CouponIssuePolicyCacheAdapter owner = pubsubCache(redisTemplate, new CouponPolicyLoadSignal());
+        final CouponIssuePolicyCacheAdapter follower = pubsubCache(redisTemplate, followerSignal);
+        final AtomicInteger loads = new AtomicInteger();
+        final CountDownLatch ownerLoading = new CountDownLatch(1);
+        final CountDownLatch finishLoad = new CountDownLatch(1);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            final Future<CouponIssueState> loading = executor.submit(() -> owner.getOrLoad(couponId, () -> {
+                loads.incrementAndGet();
+                ownerLoading.countDown();
+                await(finishLoad);
+                return POLICY;
+            }));
+            await(ownerLoading);
+            final Future<CouponIssueState> waiting = executor.submit(() -> follower.getOrLoad(couponId, () -> {
+                throw new AssertionError("대기 요청은 DB를 다시 읽지 않아야 합니다.");
+            }));
+            awaitWaiting(followerSignal, cacheKey);
+            finishLoad.countDown();
+
+            assertThat(List.of(loading.get(2, TimeUnit.SECONDS).policy(), waiting.get(2, TimeUnit.SECONDS).policy())).containsOnly(POLICY);
+            assertThat(loads).hasValue(1);
+            assertThat(followerSignal.isWaiting(cacheKey)).isFalse();
+        } finally {
+            finishLoad.countDown();
+            if (listener != null) {
+                listener.destroy();
+            }
+            owner.stopRefreshExecutor();
+            follower.stopRefreshExecutor();
+        }
+    }
+
+    @Test
+    void 대기_중_소유자의_로딩이_실패하면_대기_요청이_로딩을_이어받는다() throws Exception {
+        final String cacheKey = "coupon:204:issue-policy";
+        final CouponPolicyLoadSignal followerSignal = new CouponPolicyLoadSignal();
+        final RedisMessageListenerContainer listener = startListener(connectionFactory, followerSignal, new CountDownLatch(1));
+        final CouponIssuePolicyCacheAdapter owner = pubsubCache(redisTemplate, new CouponPolicyLoadSignal());
+        final CouponIssuePolicyCacheAdapter follower = pubsubCache(redisTemplate, followerSignal);
+        final CoreException failure = new CoreException(ErrorCode.COUPON_NOT_FOUND_OR_EXPIRED);
+        final AtomicInteger loads = new AtomicInteger();
+        final CountDownLatch ownerLoading = new CountDownLatch(1);
+        final CountDownLatch failLoad = new CountDownLatch(1);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            final Future<CouponIssueState> loading = executor.submit(() -> owner.getOrLoad(204L, () -> {
+                loads.incrementAndGet();
+                ownerLoading.countDown();
+                await(failLoad);
+                throw failure;
+            }));
+            await(ownerLoading);
+            final Future<CouponIssueState> waiting = executor.submit(() -> follower.getOrLoad(204L, () -> {
+                loads.incrementAndGet();
+                return POLICY;
+            }));
+            awaitWaiting(followerSignal, cacheKey);
+            failLoad.countDown();
+
+            assertThatThrownBy(() -> loading.get(2, TimeUnit.SECONDS)).hasCause(failure);
+            assertThat(waiting.get(2, TimeUnit.SECONDS).policy()).isEqualTo(POLICY);
+            assertThat(loads).hasValue(2);
+        } finally {
+            failLoad.countDown();
+            listener.destroy();
+            owner.stopRefreshExecutor();
+            follower.stopRefreshExecutor();
+        }
+    }
+
+    @Test
+    void 저장_알림을_보내지_못해도_저장한_정책을_반환하고_락을_해제한다() {
+        final StringRedisTemplate failingRedis = spy(redisTemplate);
+        doThrow(new RedisConnectionFailureException("Redis 발행 실패")).when(failingRedis).convertAndSend(anyString(), any());
+        final CouponIssuePolicyCacheAdapter cache = pubsubCache(failingRedis, new CouponPolicyLoadSignal());
+
+        assertThat(cache.getOrLoad(205L, () -> POLICY).policy()).isEqualTo(POLICY);
+        assertThat(redisTemplate.opsForHash().get("coupon:205:issue-policy", "value")).isNotNull();
+        assertThat(redisTemplate.hasKey("coupon:205:issue-policy:lock")).isFalse();
+    }
+
+    @Test
+    void 구독_연결이_끊기면_다시_구독해_알림을_받는다() throws Exception {
+        final CountDownLatch redelivery = new CountDownLatch(2);
+        final LettuceConnectionFactory listenerConnection = connect(redis.getMappedPort(6379));
+        final RedisMessageListenerContainer listener = startListener(listenerConnection, new CouponPolicyLoadSignal(), redelivery);
+
+        try {
+            publishUntil(redelivery, 1);
+            assertThat(redis.execInContainer("redis-cli", "CLIENT", "KILL", "TYPE", "pubsub").getStdout().trim()).isEqualTo("1");
+
+            publishUntil(redelivery, 0);
+            assertThat(redelivery.getCount()).isZero();
+        } finally {
+            listener.destroy();
+            listenerConnection.destroy();
+        }
+    }
+
+    @Test
     void 로더_예외를_그대로_전파하고_다음_요청이_다시_로딩할_수_있다() {
         final var cache = cache();
         final var failure = new CoreException(ErrorCode.COUPON_NOT_FOUND_OR_EXPIRED);
@@ -131,7 +319,8 @@ class CouponIssuePolicyCacheIntegrationTest {
         doReturn(List.of("LOAD", "")).when(failingRedis).execute(any(), anyList(), anyString(), anyString(), anyString(), anyString());
         doThrow(releaseFailure).when(failingRedis).execute(any(), anyList(), anyString());
         final CouponIssuePolicyCacheAdapter cache =
-            new CouponIssuePolicyCacheAdapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000));
+            new CouponIssuePolicyCacheAdapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000, false),
+                new CouponPolicyLoadSignal());
 
         assertThatThrownBy(() -> cache.getOrLoad(6L, () -> {
             throw loadFailure;
@@ -146,7 +335,8 @@ class CouponIssuePolicyCacheIntegrationTest {
         doReturn(true).when(failingRedis).expire(anyString(), any(Duration.class));
         doReturn(null).when(failingRedis).execute(any(), anyList(), anyString());
         final CouponIssuePolicyCacheAdapter cache =
-            new CouponIssuePolicyCacheAdapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000));
+            new CouponIssuePolicyCacheAdapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000, false),
+                new CouponPolicyLoadSignal());
 
         assertThatThrownBy(() -> cache.getOrLoad(8L, () -> POLICY)).isInstanceOf(IllegalStateException.class).hasMessage("Lua 결과 null");
     }
@@ -157,7 +347,8 @@ class CouponIssuePolicyCacheIntegrationTest {
         final IllegalStateException saveFailure = new IllegalStateException("캐시 저장 실패");
         doThrow(saveFailure).when(failingRedis).opsForHash();
         final CouponIssuePolicyCacheAdapter cache =
-            new CouponIssuePolicyCacheAdapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000));
+            new CouponIssuePolicyCacheAdapter(failingRedis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000, false),
+                new CouponPolicyLoadSignal());
 
         assertThatThrownBy(() -> cache.getOrLoad(7L, () -> POLICY)).isSameAs(saveFailure);
         assertThat(redisTemplate.opsForValue().get("coupon:7:issue-policy:lock")).isNull();
@@ -209,7 +400,8 @@ class CouponIssuePolicyCacheIntegrationTest {
         final JsonMapper mapper = JsonMapper.builder().build();
         doReturn(List.of("UNKNOWN", ""), List.of("HIT", mapper.writeValueAsString(POLICY), Stock.UNKNOWN.name())).when(redis).execute(any(),
             anyList(), anyString(), anyString(), anyString(), anyString());
-        final CouponIssuePolicyCacheAdapter cache = new CouponIssuePolicyCacheAdapter(redis, mapper, new CacheProperties(10_000, 5_000));
+        final CouponIssuePolicyCacheAdapter cache =
+            new CouponIssuePolicyCacheAdapter(redis, mapper, new CacheProperties(10_000, 5_000, false), new CouponPolicyLoadSignal());
 
         assertThatThrownBy(() -> cache.getOrLoad(10L, () -> {
             throw new AssertionError("알 수 없는 Lua 상태에서는 DB를 읽지 않아야 합니다.");
@@ -386,8 +578,53 @@ class CouponIssuePolicyCacheIntegrationTest {
     }
 
     private CouponIssuePolicyCacheAdapter cache(final long ttlMs) {
-        return new CouponIssuePolicyCacheAdapter(redisTemplate, JsonMapper.builder().build(), new CacheProperties(ttlMs, 5_000));
+        return new CouponIssuePolicyCacheAdapter(redisTemplate, JsonMapper.builder().build(), new CacheProperties(ttlMs, 5_000, false),
+            new CouponPolicyLoadSignal());
     }
+
+    private static CouponIssuePolicyCacheAdapter pubsubCache(final StringRedisTemplate redis, final CouponPolicyLoadSignal signal) {
+        return new CouponIssuePolicyCacheAdapter(redis, JsonMapper.builder().build(), new CacheProperties(10_000, 5_000, true), signal);
+    }
+
+    private static LettuceConnectionFactory connect(final int port) {
+        final LettuceConnectionFactory factory = new LettuceConnectionFactory(redis.getHost(), port);
+        factory.afterPropertiesSet();
+        return factory;
+    }
+
+    private static RedisMessageListenerContainer startListener(
+        final LettuceConnectionFactory factory,
+        final CouponPolicyLoadSignal signal,
+        final CountDownLatch deliveries
+    ) throws Exception {
+        final RedisMessageListenerContainer listener = new RedisMessageListenerContainer();
+        listener.setConnectionFactory(factory);
+        listener.setRecoveryInterval(100);
+        listener.addMessageListener(signal, new ChannelTopic(CouponPolicyLoadSignal.CHANNEL));
+        listener.addMessageListener((final Message message, final byte[] pattern) -> deliveries.countDown(),
+            new ChannelTopic(CouponPolicyLoadSignal.CHANNEL));
+        listener.afterPropertiesSet();
+        listener.start();
+        return listener;
+    }
+
+    private static void publishUntil(final CountDownLatch deliveries, final long remaining) throws InterruptedException {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (deliveries.getCount() > remaining && System.nanoTime() < deadline) {
+            redisTemplate.convertAndSend(CouponPolicyLoadSignal.CHANNEL, "coupon:0:issue-policy");
+            deliveries.await(100, TimeUnit.MILLISECONDS);
+        }
+        assertThat(deliveries.getCount()).isEqualTo(remaining);
+    }
+
+    private static void awaitWaiting(final CouponPolicyLoadSignal signal, final String cacheKey) {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (!signal.isWaiting(cacheKey) && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertThat(signal.isWaiting(cacheKey)).isTrue();
+    }
+
 
     private static void await(final CountDownLatch latch) {
         try {

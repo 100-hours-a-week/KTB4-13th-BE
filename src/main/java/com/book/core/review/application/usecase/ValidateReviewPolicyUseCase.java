@@ -21,7 +21,7 @@ public class ValidateReviewPolicyUseCase {
     private final ReviewRepositoryPort reviewRepository;
     private final Clock clock;
 
-    @Transactional(readOnly = true)
+    @Transactional
     public ReviewKey validateNew(final Long userId, final ReviewTarget target) {
         switch (target.type()) {
             case PRODUCT -> {
@@ -30,7 +30,7 @@ public class ValidateReviewPolicyUseCase {
                 if (ids.isEmpty()) {
                     throw new CoreException(ErrorCode.REVIEW_HAS_NOT_ORDER);
                 }
-                final var keys = ids.stream().map(id -> "ORDER_ITEM_" + id).toList();
+                final var keys = ids.stream().map(ReviewKey::forOrderItem).toList();
                 final var used =
                     new HashSet<>(reviewRepository.findByUserIdAndReviewKeyIn(userId, keys).stream().map(Review::reviewKey).toList());
                 final String key = keys.stream().filter(candidate -> !used.contains(candidate)).findFirst()

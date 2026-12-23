@@ -31,6 +31,12 @@ import com.book.core.payment.domain.enums.PaymentMethod;
 import com.book.core.payment.domain.enums.PaymentState;
 import com.book.core.point.application.port.PointBalanceRepositoryPort;
 import com.book.core.point.domain.PointBalance;
+import com.book.core.review.application.command.AddReviewCommand;
+import com.book.core.review.application.port.ReviewRepositoryPort;
+import com.book.core.review.application.service.ReviewService;
+import com.book.core.review.domain.ReviewContent;
+import com.book.core.review.domain.ReviewTarget;
+import com.book.core.review.domain.enums.ReviewTargetType;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Set;
@@ -74,6 +80,10 @@ class CancelIntegrationTest {
     private ProfileHistoryRepositoryPort profileHistory;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private ReviewService reviewService;
+    @Autowired
+    private ReviewRepositoryPort reviews;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.book.core.payment.application.usecase.RequestPgCancelUseCase pg;
@@ -84,6 +94,56 @@ class CancelIntegrationTest {
             .when(pg.execute(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
             .thenReturn(new com.book.core.payment.application.result.CanceledPaymentResult("test-cancel", java.time.OffsetDateTime.now()));
+    }
+
+    @Test
+    void 주문_전체취소는_리뷰를_숨기고_포인트를_한번만_회수한다() {
+        final long userId = 10031L;
+        final Order order = fixture(userId, 3, false, false);
+        final ReviewTarget target = new ReviewTarget(ReviewTargetType.PRODUCT, 1000000L + userId);
+        final Long reviewId = addReview(userId, target);
+        final CancelCommand command = new CancelCommand(userId, new CancelAction(order.key()), "review-full-refund");
+
+        service.cancel(command);
+        service.cancel(command);
+
+        assertThat(reviews.findActiveById(reviewId)).isEmpty();
+        assertThat(reviews.findByIdIncludingDeleted(reviewId)).isPresent();
+        assertThat(reviews.countActiveReviews(target)).isZero();
+        assertThat(reviewRecoveryCount(reviewId)).isEqualTo(1L);
+    }
+
+    @Test
+    void 마지막_구매_수량을_환불할_때만_리뷰를_숨기고_기존_환불_리뷰는_유지한다() {
+        final long userId = 10032L;
+        final long previousUserId = 10033L;
+        final Order order = fixture(userId, 3, false, false);
+        final Order previousOrder = fixture(previousUserId, 3, false, false);
+        final ReviewTarget target = new ReviewTarget(ReviewTargetType.PRODUCT, 1000000L + userId);
+        final Long reviewId = addReview(userId, target);
+        final Long previousReviewId =
+            addReview(previousUserId, new ReviewTarget(ReviewTargetType.PRODUCT, 1000000L + previousUserId));
+        jdbc.update("UPDATE orders SET status = 'CANCELED' WHERE id = ?", previousOrder.id());
+
+        final Long itemId = itemId(order);
+        service.partialCancel(new PartialCancelCommand(userId, new PartialCancelAction(order.key(), itemId, 1L), "review-partial"));
+        assertThat(reviews.findActiveById(reviewId)).isPresent();
+        assertThat(reviewRecoveryCount(reviewId)).isZero();
+
+        service.partialCancel(new PartialCancelCommand(userId, new PartialCancelAction(order.key(), itemId, 2L), "review-final"));
+        assertThat(reviews.findActiveById(reviewId)).isEmpty();
+        assertThat(reviewRecoveryCount(reviewId)).isEqualTo(1L);
+        assertThat(reviews.findActiveById(previousReviewId)).isPresent();
+        assertThat(reviewRecoveryCount(previousReviewId)).isZero();
+    }
+
+    private Long addReview(final long userId, final ReviewTarget target) {
+        return reviewService.addReview(new AddReviewCommand(userId, target, new ReviewContent(BigDecimal.valueOf(4), "구매 리뷰", false)));
+    }
+
+    private long reviewRecoveryCount(final Long reviewId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM point_recovery WHERE source_type = 'REVIEW' AND source_reference_id = ?",
+            Long.class, reviewId);
     }
 
     @Test

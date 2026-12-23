@@ -31,7 +31,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class NewBookImportService {
     private static final int MAX_CONSECUTIVE_LOOKUP_FAILURES = 5;
-    static final Duration MAX_RUN_TIME = Duration.ofHours(2);
+    static final Duration MAX_RUN_TIME = Duration.ofHours(3);
     private final CollectNewBooksUseCase collectCandidates;
     private final FindNewBookDetailUseCase findNewBookDetail;
     private final RegisterNewBookUseCase registerNewBook;

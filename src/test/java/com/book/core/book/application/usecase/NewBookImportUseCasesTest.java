@@ -139,13 +139,13 @@ class NewBookImportUseCasesTest {
     void 실행_시간_상한을_넘으면_남은_후보를_조회하지_않고_다시_시도할_수_있게_남긴다() {
         final Instant start = Instant.parse("2026-11-12T18:00:00Z");
         clock = mock(Clock.class);
-        when(clock.instant()).thenReturn(start, start, start.plus(Duration.ofHours(2)));
+        when(clock.instant()).thenReturn(start, start, start.plus(Duration.ofHours(3)));
 
         runBatchWith(NewBookImportOutcome.MISSING_DETAIL, 3);
 
         verify(details, times(1)).findDetail(any());
         verify(completion, never()).complete(any());
-        verify(notifier).send(argThat((final NewBookImportReport report) -> report.failureReason().contains("상한 120분")));
+        verify(notifier).send(argThat((final NewBookImportReport report) -> report.failureReason().contains("상한 180분")));
     }
 
     @Test

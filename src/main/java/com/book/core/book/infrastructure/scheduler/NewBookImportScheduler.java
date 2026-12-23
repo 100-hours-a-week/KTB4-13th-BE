@@ -36,7 +36,7 @@ class NewBookImportScheduler {
 
     @Scheduled(cron = "${app.new-book.collection-cron:0 0/30 3-6 * * *}", zone = "Asia/Seoul", scheduler = "newBookImportExecutor")
     @LockProviderToUse(SchedulerLockConfig.KEEP_ALIVE_LOCK_PROVIDER)
-    @SchedulerLock(name = LOCK_NAME, lockAtMostFor = "${app.new-book.lock-at-most-for:PT3M}",
+    @SchedulerLock(name = LOCK_NAME, lockAtMostFor = "${app.new-book.lock-at-most-for:PT5M}",
         lockAtLeastFor = "${app.new-book.lock-at-least-for:PT1M}")
     public void importNewBooks() {
         LockAssert.assertLocked();

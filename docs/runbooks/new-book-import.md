@@ -66,7 +66,7 @@ SELECT version, description, success FROM flyway_schema_history WHERE version >=
 |---|---|
 | `book_new_import_detail_daily_limit` | `30000`. `500`이면 환경변수가 컨테이너에 전달되지 않은 것입니다. |
 | `scheduler_lock_attempts_total{lock_name="new-book-import"}` | 배치가 끝난 뒤의 시도도 락을 잡으므로 `result="acquired"`는 하루 여러 번 늘 수 있습니다. 실행 횟수는 `book_new_import_runs_total`로 봅니다. |
-| `scheduler_lock_extend_failures_total{lock_name="new-book-import"}` | `0`. 늘어나면 `Can't extend lock` 경고 로그와 DB 연결을 확인합니다. |
+| `scheduler_lock_extend_failures_total{lock_name="new-book-import"}` | `0`. 늘어나면 `Can't extend lock` 경고 로그와 DB 연결을 확인합니다. 긴 GC처럼 이미 만료된 뒤 연장하려던 경우는 지표에 남지 않으므로 `Can't extend expired lock` 로그도 확인합니다. |
 | `book_new_import_detail_calls_total` | 하루 증가량이 30,000 이하. 재시도한 호출도 포함합니다. |
 | `book_new_import_runs_total{result}` | 실행 결과별 횟수 |
 | `book_new_import_outcomes_total{outcome}` | 후보별 결과(등록, 이미 등록, 상세 없음, 한도 소진 등) |

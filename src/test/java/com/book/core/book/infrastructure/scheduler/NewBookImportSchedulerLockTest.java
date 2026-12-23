@@ -16,6 +16,8 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import net.javacrumbs.shedlock.core.LockAssert;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -72,6 +74,25 @@ class NewBookImportSchedulerLockTest {
         assertThat(attempts("not_acquired")).isEqualTo(1);
     }
 
+    @Test
+    void 락_제공자를_지정하지_않은_스케줄러는_기본_락으로_실행된다() {
+        start("PT0S");
+
+        assertThat(context.getBean(DefaultLockTask.class).run()).isTrue();
+
+        assertThat(registry.get("scheduler.lock.attempts").tag("lock_name", "default-lock").tag("result", "acquired").counter().count())
+            .isEqualTo(1);
+    }
+
+    static class DefaultLockTask {
+        // 연장 락의 최솟값(30초)보다 짧으므로 기본 락 제공자를 쓸 때만 실행됩니다.
+        @SchedulerLock(name = "default-lock", lockAtMostFor = "PT5S")
+        public Boolean run() {
+            LockAssert.assertLocked();
+            return true;
+        }
+    }
+
     private NewBookImportScheduler start(final String lockAtLeastFor) {
         final var jdbc =
             new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1"));
@@ -88,7 +109,7 @@ class NewBookImportSchedulerLockTest {
         context.registerBean(JdbcTemplate.class, () -> jdbc);
         context.registerBean(MeterRegistry.class, () -> registry);
         context.registerBean(NewBookImportService.class, () -> imports);
-        context.register(SchedulerLockConfig.class, NewBookImportScheduler.class);
+        context.register(SchedulerLockConfig.class, NewBookImportScheduler.class, DefaultLockTask.class);
         context.refresh();
         return context.getBean(NewBookImportScheduler.class);
     }

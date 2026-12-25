@@ -4,6 +4,7 @@ import com.book.core.coupon.application.result.BestCouponResult;
 import com.book.core.coupon.application.usecase.GetBestCouponUseCase;
 import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
 import com.book.core.coupon.application.usecase.GetCouponsUseCase;
+import com.book.core.coupon.application.usecase.GetProductDetailCouponTargetsUseCase;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.GetProductsCommand;
@@ -40,6 +41,7 @@ public class ProductService {
     private final GetProductsUseCase getProductsUseCase;
     private final RefreshProductPopularitySnapshotUseCase refreshProductPopularitySnapshotUseCase;
     private final GetCouponTargetsUseCase couponTargetReader;
+    private final GetProductDetailCouponTargetsUseCase detailCouponTargetReader;
     private final GetCouponsUseCase couponReader;
     private final GetBestCouponUseCase bestCouponReader;
     private final GetRestockCandidatesUseCase getRestockCandidatesUseCase;
@@ -75,7 +77,7 @@ public class ProductService {
     }
 
     private List<Long> getActiveCouponIds(final Long productId) {
-        final Set<Long> couponIds = couponTargetReader.execute(List.of(productId));
+        final Set<Long> couponIds = detailCouponTargetReader.execute(productId);
         return couponReader.execute(couponIds).stream().map(CouponResult::id).toList();
     }
 

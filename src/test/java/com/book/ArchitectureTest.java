@@ -9,6 +9,8 @@ import com.book.core.auth.application.service.SignUpService;
 import com.book.core.book.domain.Book;
 import com.book.core.cancel.domain.Cancel;
 import com.book.core.cancel.domain.CancelBalance;
+import com.book.core.cart.application.usecase.AddCartItemUseCase;
+import com.book.core.cart.application.usecase.ModifyCartItemUseCase;
 import com.book.core.cart.domain.Cart;
 import com.book.core.cart.domain.CartItem;
 import com.book.core.category.domain.Category;
@@ -72,6 +74,13 @@ class ArchitectureTest {
     void 인증과_회원_UseCase는_다른_UseCase를_호출하지_않는다() {
         noClasses().that().resideInAnyPackage("com.book.core.auth.application.usecase..", "com.book.core.user.application.usecase..")
             .should().dependOnClassesThat().resideInAPackage("com.book.core..application.usecase..").check(CLASSES);
+    }
+
+    @Test
+    void 장바구니_담기와_수량_변경은_상품_UseCase를_직접_호출하지_않는다() {
+        noClasses().that().haveFullyQualifiedName(AddCartItemUseCase.class.getName()).or()
+            .haveFullyQualifiedName(ModifyCartItemUseCase.class.getName()).should().dependOnClassesThat()
+            .resideInAPackage("com.book.core.product.application.usecase..").check(CLASSES);
     }
 
     @Test

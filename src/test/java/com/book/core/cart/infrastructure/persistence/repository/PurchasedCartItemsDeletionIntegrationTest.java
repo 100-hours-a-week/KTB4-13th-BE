@@ -5,8 +5,7 @@ import static org.mockito.Mockito.when;
 
 import com.book.core.cart.application.command.AddCartItemCommand;
 import com.book.core.cart.application.command.ModifyCartItemCommand;
-import com.book.core.cart.application.usecase.AddCartItemUseCase;
-import com.book.core.cart.application.usecase.ModifyCartItemUseCase;
+import com.book.core.cart.application.service.CartService;
 import com.book.core.order.application.usecase.GetPaymentOrderUseCase;
 import com.book.core.order.domain.Order;
 import com.book.core.order.domain.OrderStatus;
@@ -59,10 +58,7 @@ class PurchasedCartItemsDeletionIntegrationTest {
     PlatformTransactionManager transactionManager;
 
     @Autowired
-    AddCartItemUseCase add;
-
-    @Autowired
-    ModifyCartItemUseCase modify;
+    CartService cartService;
 
     @Autowired
     PostProcessPaymentUseCase postProcess;
@@ -88,7 +84,7 @@ class PurchasedCartItemsDeletionIntegrationTest {
         final long userId = 1_510_000L;
         final long itemId = prepareCartWithPurchasedItem(userId);
 
-        holdCartThenPostProcess(() -> modify.execute(new ModifyCartItemCommand(userId, itemId, 3)), userId);
+        holdCartThenPostProcess(() -> cartService.modifyCartItem(new ModifyCartItemCommand(userId, itemId, 3)), userId);
 
         assertThat(awaitDeleted(itemId)).as("구매 상품이 장바구니에서 빠졌는지").isTrue();
     }
@@ -100,7 +96,7 @@ class PurchasedCartItemsDeletionIntegrationTest {
         final long otherProductId = userId + 4;
         createProduct(otherProductId);
 
-        holdCartThenPostProcess(() -> add.execute(new AddCartItemCommand(userId, otherProductId, 1)), userId);
+        holdCartThenPostProcess(() -> cartService.addCartItem(new AddCartItemCommand(userId, otherProductId, 1)), userId);
 
         assertThat(awaitDeleted(itemId)).as("구매 상품이 장바구니에서 빠졌는지").isTrue();
     }

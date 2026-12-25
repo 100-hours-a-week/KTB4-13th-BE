@@ -11,6 +11,7 @@ import com.book.core.cart.application.usecase.DeleteCartItemUseCase;
 import com.book.core.cart.application.usecase.DeleteCartItemsUseCase;
 import com.book.core.cart.application.usecase.GetCartUseCase;
 import com.book.core.cart.application.usecase.ModifyCartItemUseCase;
+import com.book.core.product.application.usecase.GetProductDetailUseCase;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -22,9 +23,10 @@ public class CartService {
     private final DeleteCartItemsUseCase deleteCartItemsUseCase;
     private final GetCartUseCase getCartUseCase;
     private final ModifyCartItemUseCase modifyCartItemUseCase;
+    private final GetProductDetailUseCase getProductDetailUseCase;
 
     public void addCartItem(final AddCartItemCommand command) {
-        addUseCase.execute(command);
+        addUseCase.execute(command, getProductDetailUseCase::validateAvailableStock);
     }
 
     public GetCartResult getCart(final GetCartCommand command) {
@@ -32,7 +34,7 @@ public class CartService {
     }
 
     public void modifyCartItem(final ModifyCartItemCommand command) {
-        modifyCartItemUseCase.execute(command);
+        modifyCartItemUseCase.execute(command, getProductDetailUseCase::validateAvailableStock);
     }
 
     public void deleteCartItem(final DeleteCartItemCommand command) {

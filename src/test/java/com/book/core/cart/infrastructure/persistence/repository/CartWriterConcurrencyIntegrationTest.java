@@ -8,12 +8,11 @@ import com.book.core.cart.application.command.DeleteCartItemsCommand;
 import com.book.core.cart.application.command.ModifyCartItemCommand;
 import com.book.core.cart.application.port.CartItemRepositoryPort;
 import com.book.core.cart.application.port.CartRepositoryPort;
-import com.book.core.cart.application.usecase.AddCartItemUseCase;
+import com.book.core.cart.application.service.CartService;
 import com.book.core.cart.application.usecase.ApplyCartChangesUseCase;
 import com.book.core.cart.application.usecase.DeleteCartItemUseCase;
 import com.book.core.cart.application.usecase.DeleteCartItemsByProductsUseCase;
 import com.book.core.cart.application.usecase.DeleteCartItemsUseCase;
-import com.book.core.cart.application.usecase.ModifyCartItemUseCase;
 import com.book.core.cart.domain.Cart;
 import com.book.core.cart.domain.CartItem;
 import com.book.core.product.domain.Product;
@@ -76,10 +75,7 @@ class CartWriterConcurrencyIntegrationTest {
     CartRepositoryPort carts;
 
     @Autowired
-    AddCartItemUseCase add;
-
-    @Autowired
-    ModifyCartItemUseCase modify;
+    CartService cartService;
 
     @Autowired
     DeleteCartItemUseCase delete;
@@ -201,7 +197,7 @@ class CartWriterConcurrencyIntegrationTest {
                     jdbc.update("UPDATE carts SET version = version + 1 WHERE id = ?", cartId);
                 }), executor).orTimeout(10, TimeUnit.SECONDS).join();
 
-                add.execute(new AddCartItemCommand(userId, targetProductId, 1));
+                cartService.addCartItem(new AddCartItemCommand(userId, targetProductId, 1));
             })).isInstanceOf(OptimisticLockingFailureException.class);
         }
 
@@ -307,7 +303,7 @@ class CartWriterConcurrencyIntegrationTest {
                             assertThat(carts.findByUserId(userId)).isPresent();
                             ready.countDown();
                             await(start);
-                            add.execute(new AddCartItemCommand(userId, productId, quantity));
+                            cartService.addCartItem(new AddCartItemCommand(userId, productId, quantity));
                         });
                         success.incrementAndGet();
                     } catch (final OptimisticLockingFailureException conflict) {
@@ -333,8 +329,8 @@ class CartWriterConcurrencyIntegrationTest {
         switch (writer) {
             case "batch" -> batch
                 .execute(new ApplyCartChangesCommand(userId, List.of(new CartItemChange(productId, 2, 4, new BigDecimal("18000"))), null));
-            case "add" -> add.execute(new AddCartItemCommand(userId, productId, 4));
-            case "modify" -> modify.execute(new ModifyCartItemCommand(userId, itemId, 4));
+            case "add" -> cartService.addCartItem(new AddCartItemCommand(userId, productId, 4));
+            case "modify" -> cartService.modifyCartItem(new ModifyCartItemCommand(userId, itemId, 4));
             case "delete" -> delete.execute(new DeleteCartItemCommand(userId, itemId));
             case "delete_many" -> deleteMany.execute(new DeleteCartItemsCommand(userId, List.of(itemId)));
             case "delete_by_products" -> deleteByProducts.execute(userId, List.of(productId));

@@ -24,9 +24,4 @@ public record GetProductDetailResult(Long productId, String itemName, String thu
             // NOTE: 리뷰 집계는 아직 연결하지 않았으며, 상품 상세에 집계를 연결할 때 교체한다.
             0L, BigDecimal.ZERO, stockQuantity, List.of());
     }
-
-    public GetProductDetailResult withCouponIds(final List<Long> couponIds) {
-        return new GetProductDetailResult(productId, itemName, thumbnailUrl, author, publisher, publishedAt, category, description,
-            salePrice, discountedPrice, reviewCount, reviewRate, stockQuantity, couponIds);
-    }
 }

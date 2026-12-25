@@ -3,6 +3,7 @@
 ## 현재 적용
 
 - 상품 상세 조회 API는 공개 `GET /api/v1/products/{productId}`다.
+- 상품 상세 응답은 재고를 포함하지 않는다. 재고는 공개 `GET /api/v1/products/{productId}/stock`으로 조회한다.
 - 상품 상세 API의 경로와 응답 식별자는 모두 `productId`를 사용한다.
 - `deleted_at IS NULL`인 상품과 그 상품이 참조하는 `deleted_at IS NULL`인 도서만 조회한다.
 - 상품을 찾을 수 없거나 활성 상태가 아니면 E404 `상품을 찾을 수 없습니다.`를 반환한다.

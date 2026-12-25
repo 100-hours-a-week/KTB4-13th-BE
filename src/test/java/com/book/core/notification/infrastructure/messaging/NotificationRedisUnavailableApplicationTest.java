@@ -13,7 +13,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
 @SpringBootTest(properties = {"notification.redis.enabled=true", "spring.data.redis.host=127.0.0.1", "spring.data.redis.port=1",
-    "spring.data.redis.connect-timeout=100ms", "spring.data.redis.timeout=100ms"})
+    "spring.data.redis.connect-timeout=100ms", "spring.data.redis.timeout=100ms", "coupon.kafka.worker-enabled=true",
+    "spring.kafka.bootstrap-servers=127.0.0.1:1"})
 @ActiveProfiles("test")
 @Tag("integration")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -33,5 +34,11 @@ class NotificationRedisUnavailableApplicationTest {
 
         assertThat(context.isActive()).isTrue();
         assertThat(failureCounter.count()).isEqualTo(1);
+    }
+
+    @Test
+    void Redis_연결이_불가능해도_쿠폰_발행_작업을_켠_애플리케이션은_시작한다() {
+        assertThat(context.containsBean("couponIssueRedisKafkaRelay")).isTrue();
+        assertThat(context.isActive()).isTrue();
     }
 }

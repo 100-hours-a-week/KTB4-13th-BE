@@ -218,16 +218,17 @@ class OrderInventoryIntegrationTest {
     }
 
     @Test
-    void Redis_장애는_주문_생성보다_먼저_실패하고_재고를_변경하지_않는다() {
+    void Redis_장애면_락_없이_주문을_만들고_MySQL_조건부_예약으로_재고를_지킨다() {
         final long userId = insertUser();
-        final long productId = insertProduct(5, userId);
+        final long productId = insertProduct(1, userId);
         doThrow(new RedisConnectionFailureException("forced test failure")).when(redisTemplate).opsForValue();
 
+        order(userId, productId, 1);
         assertThatThrownBy(() -> order(userId, productId, 1)).isInstanceOfSatisfying(CoreException.class,
-            (final CoreException exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.PRODUCT_INVENTORY_LOCK_UNAVAILABLE));
+            (final CoreException exception) -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.INSUFFICIENT_PRODUCT_STOCK));
 
-        assertThat(inventory(productId)).containsExactly(5, 0);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE user_id = ?", Integer.class, userId)).isZero();
+        assertThat(inventory(productId)).containsExactly(1, 1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE user_id = ?", Integer.class, userId)).isOne();
     }
 
     @Test

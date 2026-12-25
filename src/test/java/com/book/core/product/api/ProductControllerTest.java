@@ -19,7 +19,6 @@ import com.book.common.exception.ErrorCode;
 import com.book.core.product.api.converter.ProductCommandConverter;
 import com.book.core.product.api.converter.ProductResultConverter;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
-import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.application.result.ProductDetailWithoutStock;
 import com.book.core.product.application.result.ProductCouponPriceResult;
@@ -71,13 +70,13 @@ class ProductControllerTest {
 
     @Test
     void 분리한_상세와_재고를_공개_API로_조회한다() throws Exception {
-        when(productService.getProductDetailWithoutStock(any()))
+        when(productService.getProductDetail(any()))
             .thenReturn(new ProductDetailWithoutStock(
                 new ProductDetail(20L, "상품명", null, "작가", "출판사", LocalDate.of(2026, 1, 1), "소설", null, BigDecimal.TEN, BigDecimal.ONE),
                 List.of(1L)));
         when(productService.getProductStock(any())).thenReturn(10);
 
-        mvc.perform(get("/api/v2/products/{productId}", 20)).andExpect(status().isOk())
+        mvc.perform(get("/api/v1/products/{productId}", 20)).andExpect(status().isOk())
             .andExpect(jsonPath("$.data.productId").value(20)).andExpect(jsonPath("$.data.couponIds[0]").value(1))
             .andExpect(jsonPath("$.data.stockQuantity").doesNotExist());
         mvc.perform(get("/api/v1/products/{productId}/stock", 20)).andExpect(status().isOk())
@@ -87,8 +86,8 @@ class ProductControllerTest {
     @Test
     void 상품_상세를_명세_필드로_응답한다() throws Exception {
         when(productService.getProductDetail(any()))
-            .thenReturn(new GetProductDetailResult(20L, "상품명", "thumbnail.jpg", "작가", "출판사", LocalDate.of(2026, 1, 1), "소설", "마음을 다독이는 산문집",
-                new BigDecimal("20000.00"), new BigDecimal("18000.00"), 3L, new BigDecimal("4.5"), 10, List.of(1L)));
+            .thenReturn(new ProductDetailWithoutStock(new ProductDetail(20L, "상품명", "thumbnail.jpg", "작가", "출판사", LocalDate.of(2026, 1, 1),
+                "소설", "마음을 다독이는 산문집", new BigDecimal("20000.00"), new BigDecimal("18000.00")), List.of(1L)));
 
         mvc.perform(get("/api/v1/products/{productId}", 20)).andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.data.productId").value(20)).andExpect(jsonPath("$.data.itemId").doesNotExist())
@@ -96,8 +95,8 @@ class ProductControllerTest {
             .andExpect(jsonPath("$.data.author").value("작가")).andExpect(jsonPath("$.data.publisher").value("출판사"))
             .andExpect(jsonPath("$.data.publishedAt").value("2026-01-01")).andExpect(jsonPath("$.data.category").value("소설"))
             .andExpect(jsonPath("$.data.description").value("마음을 다독이는 산문집")).andExpect(jsonPath("$.data.salePrice").value(20000.00))
-            .andExpect(jsonPath("$.data.discountedPrice").value(18000.00)).andExpect(jsonPath("$.data.reviewCount").value(3))
-            .andExpect(jsonPath("$.data.reviewRate").value(4.5)).andExpect(jsonPath("$.data.stockQuantity").value(10))
+            .andExpect(jsonPath("$.data.discountedPrice").value(18000.00)).andExpect(jsonPath("$.data.reviewCount").value(0))
+            .andExpect(jsonPath("$.data.reviewRate").value(0)).andExpect(jsonPath("$.data.stockQuantity").doesNotExist())
             .andExpect(jsonPath("$.data.couponIds[0]").value(1)).andExpect(jsonPath("$.data.coupons").doesNotExist());
 
         verify(productService).getProductDetail(any());
@@ -106,8 +105,8 @@ class ProductControllerTest {
     @Test
     void 도서_소개가_없으면_description을_null로_응답한다() throws Exception {
         when(productService.getProductDetail(any()))
-            .thenReturn(new GetProductDetailResult(20L, "상품명", null, "작가", "출판사", LocalDate.of(2026, 1, 1), "소설", null,
-                new BigDecimal("20000.00"), new BigDecimal("18000.00"), 0L, BigDecimal.ZERO, 10, List.of()));
+            .thenReturn(new ProductDetailWithoutStock(new ProductDetail(20L, "상품명", null, "작가", "출판사", LocalDate.of(2026, 1, 1), "소설",
+                null, new BigDecimal("20000.00"), new BigDecimal("18000.00")), List.of()));
 
         mvc.perform(get("/api/v1/products/{productId}", 20)).andExpect(status().isOk())
             .andExpect(jsonPath("$.data.description").value(nullValue())).andExpect(jsonPath("$.data.category").value("소설"));
@@ -273,6 +272,8 @@ class ProductControllerTest {
             .andExpect(jsonPath("$.components.schemas.ProductDetailResponse.properties.couponIds.type").value("array"))
             .andExpect(jsonPath("$.components.schemas.ProductDetailResponse.properties.couponIds.items.type").value("integer"))
             .andExpect(jsonPath("$.components.schemas.ProductDetailResponse.properties.coupons").doesNotExist())
+            .andExpect(jsonPath("$.components.schemas.ProductDetailResponse.properties.stockQuantity").doesNotExist())
+            .andExpect(jsonPath("$.paths['/api/v2/products/{productId}']").doesNotExist())
             .andExpect(jsonPath("$.paths['/api/v1/products/{productId}/coupon-price'].get.summary").value("상품 쿠폰 적용가 조회"))
             .andExpect(jsonPath("$.paths['/api/v1/products/{productId}/coupon-price'].get.parameters.length()").value(1))
             .andExpect(jsonPath("$.paths['/api/v1/products/{productId}/coupon-price'].get.parameters[0].name").value("productId"))

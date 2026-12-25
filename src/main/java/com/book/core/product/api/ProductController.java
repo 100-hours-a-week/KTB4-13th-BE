@@ -6,7 +6,6 @@ import com.book.core.product.api.converter.ProductCommandConverter;
 import com.book.core.product.api.converter.ProductResultConverter;
 import com.book.core.product.api.response.ProductCouponPriceResponse;
 import com.book.core.product.api.response.ProductDetailResponse;
-import com.book.core.product.api.response.ProductDetailWithoutStockResponse;
 import com.book.core.product.api.response.ProductListResponse;
 import com.book.core.product.api.response.ProductStockResponse;
 import com.book.core.product.api.spec.ProductControllerSpec;
@@ -14,7 +13,6 @@ import com.book.core.product.application.command.DeactivateProductCommand;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.result.ProductCouponPriceResult;
-import com.book.core.product.application.result.ProductDetailWithoutStock;
 import com.book.core.product.application.service.ProductService;
 import jakarta.validation.constraints.Positive;
 import java.time.LocalDate;
@@ -44,16 +42,6 @@ class ProductController implements ProductControllerSpec {
         final var result = productService.getProductDetail(command);
         final var response = resultConverter.toGetProductDetailResponse(result);
         return ResponseEntity.ok(ApiResponse.ok(response));
-    }
-
-    @Override
-    @GetMapping("/api/v2/products/{productId}")
-    public ResponseEntity<ApiResponse<ProductDetailWithoutStockResponse>> getProductDetailWithoutStock(
-        @Positive @PathVariable("productId") final Long productId
-    ) {
-        final GetProductDetailCommand command = commandConverter.toGetProductDetailCommand(productId);
-        final ProductDetailWithoutStock result = productService.getProductDetailWithoutStock(command);
-        return ResponseEntity.ok(ApiResponse.ok(resultConverter.toProductDetailWithoutStockResponse(result)));
     }
 
     @Override

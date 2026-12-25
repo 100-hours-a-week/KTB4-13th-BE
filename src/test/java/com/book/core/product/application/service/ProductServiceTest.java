@@ -28,6 +28,7 @@ import com.book.core.product.application.command.ProductListSort;
 import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.GetProductsResult;
 import com.book.core.product.application.result.ProductDetail;
+import com.book.core.product.application.result.ProductDetailWithoutStock;
 import com.book.core.product.application.usecase.GetProductDetailForDisplayUseCase;
 import com.book.core.product.application.usecase.GetProductDetailUseCase;
 import com.book.core.product.application.command.DeactivateProductCommand;
@@ -69,19 +70,17 @@ class ProductServiceTest {
     @Test
     void 상품_상세에_관련_활성_쿠폰_ID만_연결한다() {
         final var command = new GetProductDetailCommand(20L);
-        final var result = new GetProductDetailResult(20L, "상품명", null, "작가", "출판사", java.time.LocalDate.of(2026, 1, 1), "소설", null,
-            java.math.BigDecimal.TEN, java.math.BigDecimal.ONE, 0L, java.math.BigDecimal.ZERO, 1, List.of());
-        when(detailReader.execute(20L)).thenReturn(new ProductDetail(20L, "상품명", null, "작가", "출판사",
-            result.publishedAt(), "소설", null, BigDecimal.TEN, BigDecimal.ONE));
-        when(stockReader.execute(20L)).thenReturn(1);
+        final ProductDetail detail = new ProductDetail(20L, "상품명", null, "작가", "출판사", java.time.LocalDate.of(2026, 1, 1), "소설", null,
+            BigDecimal.TEN, BigDecimal.ONE);
+        when(detailReader.execute(20L)).thenReturn(detail);
         when(detailCouponIdReader.execute(20L)).thenReturn(List.of(10L));
-        final var actual = productService.getProductDetail(command);
-        assertThat(actual).usingRecursiveComparison().ignoringFields("couponIds").isEqualTo(result);
-        assertThat(actual.couponIds()).containsExactly(10L);
-        final InOrder order = inOrder(detailReader, stockReader, detailCouponIdReader);
+
+        assertThat(productService.getProductDetail(command)).isEqualTo(new ProductDetailWithoutStock(detail, List.of(10L)));
+
+        final InOrder order = inOrder(detailReader, detailCouponIdReader);
         order.verify(detailReader).execute(20L);
-        order.verify(stockReader).execute(20L);
         order.verify(detailCouponIdReader).execute(20L);
+        verifyNoInteractions(stockReader);
     }
 
     @Test

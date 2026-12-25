@@ -3,7 +3,6 @@ package com.book.core.product.api.spec;
 import com.book.common.api.RequiresSecurity;
 import com.book.core.product.api.response.ProductCouponPriceResponse;
 import com.book.core.product.api.response.ProductDetailResponse;
-import com.book.core.product.api.response.ProductDetailWithoutStockResponse;
 import com.book.core.product.api.response.ProductListResponse;
 import com.book.core.product.api.response.ProductStockResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,19 +22,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 @Tag(name = "Product", description = "상품 API")
 public interface ProductControllerSpec {
     @Operation(summary = "상품 상세 조회",
-        description = "상품 식별자로 활성 상품의 상세 정보를 조회합니다. 도서 소개가 없으면 description은 null입니다. "
+        description = "상품 식별자로 활성 상품의 상세 정보를 조회합니다. 재고는 GET /api/v1/products/{productId}/stock으로 조회합니다. "
+            + "도서 소개가 없으면 description은 null입니다. "
             + "couponIds는 관련 활성 쿠폰의 ID이며 만료 쿠폰도 포함합니다. 상세 정보는 GET /api/v1/coupons?ids=...로 조회합니다.")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "상품 상세 조회 성공"),
         @ApiResponse(responseCode = "400", description = "요청이 올바르지 않음"), @ApiResponse(responseCode = "404", description = "상품을 찾을 수 없음"),
         @ApiResponse(responseCode = "500", description = "알 수 없는 오류")})
     ResponseEntity<com.book.common.response.ApiResponse<ProductDetailResponse>> getProductDetail(
-        @Parameter(in = ParameterIn.PATH, required = true, example = "1") @Positive @PathVariable("productId") final Long productId
-    );
-
-    @Operation(summary = "재고를 제외한 상품 상세 조회")
-    @ApiResponses({@ApiResponse(responseCode = "200", description = "상품 상세 조회 성공"),
-        @ApiResponse(responseCode = "404", description = "상품을 찾을 수 없음")})
-    ResponseEntity<com.book.common.response.ApiResponse<ProductDetailWithoutStockResponse>> getProductDetailWithoutStock(
         @Parameter(in = ParameterIn.PATH, required = true, example = "1") @Positive @PathVariable("productId") final Long productId
     );
 

@@ -23,8 +23,8 @@ import org.springframework.web.cors.CorsConfigurationSource;
 public class SecurityConfiguration {
     @Bean
     SecurityObservationSettings securityObservationSettings() {
-        // 필터마다 메트릭을 기록하면 요청당 CPU 비용이 큽니다. HTTP 요청 메트릭은 그대로 남습니다.
-        return SecurityObservationSettings.noObservations();
+        // 필터마다 메트릭을 기록하면 요청당 CPU 비용이 큽니다. HTTP 요청·인증·인가 메트릭은 그대로 남습니다.
+        return SecurityObservationSettings.withDefaults().shouldObserveRequests(false).build();
     }
 
     @Bean

@@ -30,7 +30,7 @@ class RedisProductCouponTargetCache implements ProductCouponTargetCache {
             final String value = redis.opsForValue().get(key);
             if (value != null) {
                 final Set<Long> cached = mapper.readValue(value, COUPON_IDS);
-                if (cached != null) {
+                if (cached != null && !cached.contains(null)) {
                     return Set.copyOf(cached);
                 }
             }

@@ -19,9 +19,20 @@
         </encoder>
     </appender>
 
+    <!-- 요청 스레드가 콘솔 쓰기를 기다리지 않게 합니다. 큐가 80% 차면 INFO 이하를 버리고 WARN 이상은 남깁니다. -->
+    <appender name="ASYNC_CONSOLE" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>8192</queueSize>
+        <appender-ref ref="CONSOLE"/>
+    </appender>
+
+    <appender name="ASYNC_CONSOLE_JSON" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>8192</queueSize>
+        <appender-ref ref="CONSOLE_JSON"/>
+    </appender>
+
     <springProfile name="local,test">
         <root level="INFO">
-            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_CONSOLE"/>
         </root>
         <logger name="com.book" level="DEBUG"/>
         <logger name="org.springframework.web" level="DEBUG"/>
@@ -30,7 +41,7 @@
 
     <springProfile name="dev &amp; !local &amp; !test">
         <root level="INFO">
-            <appender-ref ref="CONSOLE_JSON"/>
+            <appender-ref ref="ASYNC_CONSOLE_JSON"/>
         </root>
         <logger name="com.book" level="DEBUG"/>
         <logger name="org.springframework.web" level="DEBUG"/>
@@ -39,7 +50,7 @@
 
     <springProfile name="!local &amp; !test &amp; !dev">
         <root level="INFO">
-            <appender-ref ref="CONSOLE_JSON"/>
+            <appender-ref ref="ASYNC_CONSOLE_JSON"/>
         </root>
         <logger name="com.book" level="INFO"/>
         <logger name="org.springframework" level="WARN"/>

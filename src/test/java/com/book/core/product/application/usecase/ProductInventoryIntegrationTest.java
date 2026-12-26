@@ -36,6 +36,7 @@ import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -67,7 +68,8 @@ class ProductInventoryIntegrationTest {
     @Autowired
     private ProductService productService;
     @Autowired
-    private ProductDetailCache detailCache;
+    @Qualifier("redisProductDetailCache")
+    private ProductDetailCache redisDetailCache;
     @Autowired
     private ProductStockCache stockCache;
     @Autowired
@@ -148,7 +150,7 @@ class ProductInventoryIntegrationTest {
         jdbc.update("UPDATE products SET deleted_at = NULL WHERE id = ?", productId);
         assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
         redisTemplate.delete(detailKey(productId));
-        assertThat(productService.getProductDetail(command).detail().productId()).isEqualTo(productId);
+        awaitVisibleDetail(command);
         jdbc.update("UPDATE books SET deleted_at = NOW(6) WHERE id = ?", productId);
         assertInactiveProduct(command);
     }
@@ -162,13 +164,15 @@ class ProductInventoryIntegrationTest {
         assertThat(productService.getProductDetail(command).detail().productId()).isEqualTo(productId);
         assertThat(redisTemplate.hasKey(detailKey(productId))).isFalse();
 
-        assertThat(productService.getProductDetail(command).detail().productId()).isEqualTo(productId);
-        assertThat(String.valueOf(redisTemplate.opsForHash().get(detailKey(productId), "value")))
-            .contains("\"productId\":" + productId);
+        Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
+            assertThat(productService.getProductDetail(command).detail().productId()).isEqualTo(productId);
+            assertThat(String.valueOf(redisTemplate.opsForHash().get(detailKey(productId), "value")))
+                .contains("\"productId\":" + productId);
+        });
     }
 
     @Test
-    void 관리자가_상품을_비활성화하면_두_캐시를_비우고_조회에서_숨긴다() {
+    void 관리자가_상품을_비활성화하면_Redis_캐시를_비우고_상세는_로컬_캐시_만료_뒤_숨긴다() {
         final long productId = insertProduct(10);
         final GetProductDetailCommand detail = GetProductDetailCommand.of(productId);
         final DeactivateProductCommand deactivate = new DeactivateProductCommand(productId);
@@ -180,7 +184,7 @@ class ProductInventoryIntegrationTest {
 
         assertThat(redisTemplate.hasKey(detailKey(productId))).isFalse();
         assertThat(redisTemplate.hasKey(stockKey(productId))).isFalse();
-        assertError(() -> productService.getProductDetail(detail), ErrorCode.PRODUCT_NOT_FOUND);
+        awaitHiddenDetail(detail);
         assertError(() -> productService.getProductStock(detail), ErrorCode.PRODUCT_NOT_FOUND);
     }
 
@@ -193,7 +197,7 @@ class ProductInventoryIntegrationTest {
         final CountDownLatch resume = new CountDownLatch(1);
 
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            final Future<Optional<ProductDetail>> pendingRead = executor.submit(() -> detailCache.getDetail(productId, () -> {
+            final Future<Optional<ProductDetail>> pendingRead = executor.submit(() -> redisDetailCache.getDetail(productId, () -> {
                 loaded.countDown();
                 await(resume);
                 return Optional.of(snapshot);
@@ -237,7 +241,7 @@ class ProductInventoryIntegrationTest {
 
         assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
         redisTemplate.delete(detailKey(productId));
-        assertThat(productService.getProductDetail(command).detail().productId()).isEqualTo(productId);
+        awaitVisibleDetail(command);
     }
 
     @Test
@@ -298,9 +302,23 @@ class ProductInventoryIntegrationTest {
         assertThat(redisTemplate.hasKey(detailKey(command.productId()))).isTrue();
         Awaitility.await().atMost(Duration.ofSeconds(8))
             .untilAsserted(() -> assertError(() -> productService.getProductStock(command), ErrorCode.PRODUCT_NOT_FOUND));
-        assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
+        // DB만 직접 바꾸면 상세 캐시가 남으므로 Redis를 지운 뒤 확인합니다.
         redisTemplate.delete(detailKey(command.productId()));
-        assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
+        // 로컬 캐시가 만료된 뒤 DB를 다시 조회해 Redis에 저장할 때까지 확인합니다.
+        Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
+            assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND);
+            assertThat(redisTemplate.opsForHash().get(detailKey(command.productId()), "value")).isEqualTo("null");
+        });
+    }
+
+    private void awaitHiddenDetail(final GetProductDetailCommand command) {
+        Awaitility.await().atMost(Duration.ofSeconds(3))
+            .untilAsserted(() -> assertError(() -> productService.getProductDetail(command), ErrorCode.PRODUCT_NOT_FOUND));
+    }
+
+    private void awaitVisibleDetail(final GetProductDetailCommand command) {
+        Awaitility.await().atMost(Duration.ofSeconds(3)).ignoreExceptionsInstanceOf(CoreException.class)
+            .untilAsserted(() -> assertThat(productService.getProductDetail(command).detail().productId()).isEqualTo(command.productId()));
     }
 
     private static void await(final CountDownLatch latch) {

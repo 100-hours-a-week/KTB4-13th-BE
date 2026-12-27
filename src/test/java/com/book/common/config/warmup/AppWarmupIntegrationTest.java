@@ -2,13 +2,19 @@ package com.book.common.config.warmup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.availability.ApplicationAvailability;
-import org.springframework.boot.availability.ReadinessState;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
+import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
@@ -23,6 +29,7 @@ import org.springframework.web.client.RestClient;
         "app.warmup.max-duration=10s",
         "app.warmup.request-timeout=2s"
     })
+@Import(AppWarmupIntegrationTest.ProbeStatusRecorderConfig.class)
 @ActiveProfiles("test")
 @Tag("integration")
 class AppWarmupIntegrationTest {
@@ -30,15 +37,12 @@ class AppWarmupIntegrationTest {
     private int port;
 
     @Autowired
-    private AppWarmupHealthIndicator healthIndicator;
-
-    @Autowired
-    private ApplicationAvailability availability;
+    private ProbeStatusRecorder probeStatusRecorder;
 
     @Test
-    void 웜업이_완료된_후_헬스와_레디니스_프로브가_200_UP을_반환한다() {
-        assertThat(healthIndicator.isCompleted()).isTrue();
-        assertThat(availability.getReadinessState()).isEqualTo(ReadinessState.ACCEPTING_TRAFFIC);
+    void 웜업_중에는_503을_반환하고_완료_후_프로브_200과_웜업_성공_메트릭을_기록한다() {
+        assertThat(probeStatusRecorder.healthStatusDuringStartup()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+        assertThat(probeStatusRecorder.readinessStatusDuringStartup()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
 
         final RestClient client = RestClient.builder().baseUrl("http://127.0.0.1:" + port).build();
         final ResponseEntity<String> healthResponse = client.get().uri("/actuator/health").retrieve().toEntity(String.class);
@@ -52,9 +56,54 @@ class AppWarmupIntegrationTest {
         assertThat(readinessResponse.getBody()).contains("\"status\":\"UP\"");
         assertThat(metricsResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(metricsResponse.getBody())
-            .contains("uri=\"/api/v1/categories\"")
-            .contains("uri=\"/api/v1/items\"")
-            .contains("uri=\"/api/v1/coupons\"")
-            .contains("uri=\"/api/v1/reviews/count\"");
+            .contains("status=\"200\",uri=\"/api/v1/categories\"")
+            .contains("status=\"200\",uri=\"/api/v1/items\"")
+            .contains("status=\"200\",uri=\"/api/v1/coupons\"")
+            .contains("status=\"200\",uri=\"/api/v1/reviews\"")
+            .contains("status=\"200\",uri=\"/api/v1/reviews/count\"");
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ProbeStatusRecorderConfig {
+        @Bean
+        ProbeStatusRecorder probeStatusRecorder(final Environment environment) {
+            return new ProbeStatusRecorder(environment);
+        }
+    }
+
+    static class ProbeStatusRecorder implements ApplicationRunner {
+        private final Environment environment;
+        private final AtomicInteger healthStatus = new AtomicInteger(-1);
+        private final AtomicInteger readinessStatus = new AtomicInteger(-1);
+
+        ProbeStatusRecorder(final Environment environment) {
+            this.environment = environment;
+        }
+
+        @Override
+        public void run(final ApplicationArguments args) {
+            final Integer localPort = environment.getProperty("local.server.port", Integer.class);
+            if (localPort == null) {
+                return;
+            }
+            final RestClient client = RestClient.builder().baseUrl("http://127.0.0.1:" + localPort).build();
+            healthStatus.set(fetchStatus(client, "/actuator/health"));
+            readinessStatus.set(fetchStatus(client, "/actuator/health/readiness"));
+        }
+
+        int healthStatusDuringStartup() {
+            return healthStatus.get();
+        }
+
+        int readinessStatusDuringStartup() {
+            return readinessStatus.get();
+        }
+
+        private int fetchStatus(final RestClient client, final String path) {
+            return client.get().uri(path).exchangeForRequiredValue(
+                (final HttpRequest request, final RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response) -> response
+                    .getStatusCode()
+                    .value());
+        }
     }
 }

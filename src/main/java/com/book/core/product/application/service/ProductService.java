@@ -3,11 +3,10 @@ package com.book.core.product.application.service;
 import com.book.core.coupon.application.result.BestCouponResult;
 import com.book.core.coupon.application.usecase.GetBestCouponUseCase;
 import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
-import com.book.core.coupon.application.usecase.GetCouponsUseCase;
+import com.book.core.coupon.application.usecase.GetProductDetailCouponIdsUseCase;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
 import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.command.GetProductsCommand;
-import com.book.core.coupon.application.result.CouponResult;
 import com.book.core.product.application.result.GetProductDetailResult;
 import com.book.core.product.application.result.GetProductsResult;
 import com.book.core.product.application.result.ProductCouponPriceResult;
@@ -40,7 +39,7 @@ public class ProductService {
     private final GetProductsUseCase getProductsUseCase;
     private final RefreshProductPopularitySnapshotUseCase refreshProductPopularitySnapshotUseCase;
     private final GetCouponTargetsUseCase couponTargetReader;
-    private final GetCouponsUseCase couponReader;
+    private final GetProductDetailCouponIdsUseCase detailCouponIdReader;
     private final GetBestCouponUseCase bestCouponReader;
     private final GetRestockCandidatesUseCase getRestockCandidatesUseCase;
     private final CreateProductRestockUseCase createProductRestockUseCase;
@@ -56,12 +55,12 @@ public class ProductService {
         final Long productId = command.productId();
         final ProductDetail detail = getProductDetailForDisplayUseCase.execute(productId);
         final int stockQuantity = getProductStockUseCase.execute(productId);
-        return GetProductDetailResult.from(detail, stockQuantity).withCouponIds(getActiveCouponIds(productId));
+        return GetProductDetailResult.from(detail, stockQuantity).withCouponIds(detailCouponIdReader.execute(productId));
     }
 
     public ProductDetailWithoutStock getProductDetailWithoutStock(final GetProductDetailCommand command) {
         final ProductDetail detail = getProductDetailForDisplayUseCase.execute(command.productId());
-        return new ProductDetailWithoutStock(detail, getActiveCouponIds(detail.productId()));
+        return new ProductDetailWithoutStock(detail, detailCouponIdReader.execute(detail.productId()));
     }
 
     public int getProductStock(final GetProductDetailCommand command) {
@@ -72,11 +71,6 @@ public class ProductService {
         deactivateProductUseCase.execute(command);
         // 커밋 후 지웁니다. 지우기 전에 조회를 시작한 요청은 세대 키가 없어 캐시에 저장하지 못합니다.
         invalidateProductCacheUseCase.execute(command.productId());
-    }
-
-    private List<Long> getActiveCouponIds(final Long productId) {
-        final Set<Long> couponIds = couponTargetReader.execute(List.of(productId));
-        return couponReader.execute(couponIds).stream().map(CouponResult::id).toList();
     }
 
     public ProductCouponPriceResult getCouponPrice(final GetProductCouponPriceCommand command) {

@@ -79,6 +79,8 @@ app:
   shelf-photo:
     bucket: ${SHELF_PHOTO_BUCKET:}
     region: ${AWS_REGION:ap-northeast-2}
+  warmup:
+    enabled: ${APP_WARMUP_ENABLED:false}
 
 auth:
   cookie:

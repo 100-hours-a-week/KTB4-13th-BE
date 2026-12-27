@@ -1,5 +1,6 @@
 package com.book.core.auth.infrastructure.session;
 
+import com.book.common.config.redis.RedisCircuitBreaker;
 import com.book.common.exception.BusinessException;
 import com.book.common.exception.ErrorCode;
 import com.book.core.auth.application.port.RefreshSessionRepository;
@@ -22,12 +23,18 @@ class RedisRefreshSessionRepositoryAdapter implements RefreshSessionRepository {
     private static final Logger log = LoggerFactory.getLogger(RedisRefreshSessionRepositoryAdapter.class);
     private final StringRedisTemplate redis;
     private final MeterRegistry meters;
+    private final RedisCircuitBreaker redisCircuitBreaker;
     private final DefaultRedisScript<Long> login;
     private final DefaultRedisScript<Long> rotation;
 
-    RedisRefreshSessionRepositoryAdapter(final StringRedisTemplate redis, final MeterRegistry meters) {
+    RedisRefreshSessionRepositoryAdapter(
+        final StringRedisTemplate redis,
+        final MeterRegistry meters,
+        final RedisCircuitBreaker redisCircuitBreaker
+    ) {
         this.redis = redis;
         this.meters = meters;
+        this.redisCircuitBreaker = redisCircuitBreaker;
         this.login = script("auth/refresh-session/login.lua");
         this.rotation = script("auth/refresh-session/rotate.lua");
     }
@@ -87,13 +94,24 @@ class RedisRefreshSessionRepositoryAdapter implements RefreshSessionRepository {
         return result;
     }
 
+    /** 브레이커가 열려 있으면 Redis를 호출하지 않고 바로 차단합니다. 호출했지만 결과를 확인하지 못한 경우에만 결과 미확인으로 기록합니다. */
     private <T> T invoke(final String operation, final Supplier<T> action) {
+        try {
+            return redisCircuitBreaker.call(() -> recordUnconfirmed(operation, action), (final RuntimeException cause) -> {
+                throw new BusinessException(ErrorCode.AUTH_SESSION_UNAVAILABLE, cause);
+            });
+        } catch (final DataAccessException exception) {
+            throw new BusinessException(ErrorCode.AUTH_SESSION_UNAVAILABLE, exception);
+        }
+    }
+
+    private <T> T recordUnconfirmed(final String operation, final Supplier<T> action) {
         try {
             return action.get();
         } catch (final DataAccessException exception) {
             meters.counter("auth.refresh_session.redis_result_unconfirmed", "operation", operation).increment();
             log.warn("[AUTH] Redis 리프레시 세션 작업 결과를 확인하지 못했습니다. operation={}", operation);
-            throw new BusinessException(ErrorCode.AUTH_SESSION_UNAVAILABLE, exception);
+            throw exception;
         }
     }
 }

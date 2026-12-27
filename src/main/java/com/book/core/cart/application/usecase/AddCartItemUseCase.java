@@ -6,11 +6,11 @@ import com.book.common.exception.ErrorCode;
 import com.book.core.cart.application.command.AddCartItemCommand;
 import com.book.core.cart.application.port.CartAddRequestRepositoryPort;
 import com.book.core.cart.application.port.CartItemRepositoryPort;
+import com.book.core.cart.application.port.CartProductStockValidator;
 import com.book.core.cart.application.port.CartRepositoryPort;
 import com.book.core.cart.domain.Cart;
 import com.book.core.cart.domain.CartAddRequest;
 import com.book.core.cart.domain.CartItem;
-import com.book.core.product.application.usecase.GetProductDetailUseCase;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -25,10 +25,9 @@ public class AddCartItemUseCase {
     private final CartRepositoryPort cartRepository;
     private final CartItemRepositoryPort cartItemRepository;
     private final CartAddRequestRepositoryPort cartAddRequestRepository;
-    private final GetProductDetailUseCase productDetailUseCase;
 
     @Transactional
-    public void execute(final AddCartItemCommand command) {
+    public void execute(final AddCartItemCommand command, final CartProductStockValidator stockValidator) {
         // 장바구니가 존재하지 않으면 예외 발생
         final Cart cart =
             cartRepository.findByUserIdForChange(command.userId()).orElseThrow(() -> new CoreException(ErrorCode.CART_NOT_FOUND));
@@ -48,7 +47,7 @@ public class AddCartItemUseCase {
             quantity += found.get().quantity();
             CartItem.validateQuantity(quantity);
         }
-        productDetailUseCase.validateAvailableStock(command.productId(), quantity);
+        stockValidator.validateAvailableStock(command.productId(), quantity);
 
         // 이미 존재하는 상품인지 확인
         if (found.isPresent()) {

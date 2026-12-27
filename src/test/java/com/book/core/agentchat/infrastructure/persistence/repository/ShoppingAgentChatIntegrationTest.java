@@ -30,9 +30,8 @@ import com.book.core.agentchat.application.service.ChatSessionService;
 import com.book.core.agentchat.infrastructure.persistence.mapper.JacksonChatResponseCodec;
 import com.book.core.cart.application.command.AddCartItemCommand;
 import com.book.core.cart.application.command.ModifyCartItemCommand;
-import com.book.core.cart.application.usecase.AddCartItemUseCase;
+import com.book.core.cart.application.service.CartService;
 import com.book.core.cart.application.usecase.GetCartUseCase;
-import com.book.core.cart.application.usecase.ModifyCartItemUseCase;
 import com.book.core.product.application.result.ProductOfferResult;
 import com.book.core.product.application.usecase.GetProductOffersUseCase;
 import com.book.core.recommendation.application.command.RecommendationCardCandidate;
@@ -85,9 +84,7 @@ class ShoppingAgentChatIntegrationTest {
     @Autowired
     GetCartUseCase carts;
     @Autowired
-    AddCartItemUseCase add;
-    @Autowired
-    ModifyCartItemUseCase modify;
+    CartService cartService;
     @Autowired
     JdbcTemplate jdbc;
     @Autowired
@@ -206,7 +203,7 @@ class ShoppingAgentChatIntegrationTest {
         assertThat(sent.spec()).containsEntry("intent", "semantic");
         assertThat(sent.cards()).isEmpty();
         final Long itemId = carts.execute(userId).items().getFirst().cartItemId();
-        modify.execute(new ModifyCartItemCommand(userId, itemId, 3));
+        cartService.modifyCartItem(new ModifyCartItemCommand(userId, itemId, 3));
         assertThat(chats.send(command("set", "1번 2권 담아줘"))).isEqualTo(sent);
         assertThat(carts.execute(userId).items().getFirst().quantity()).isEqualTo(3);
         verify(ai, times(2)).chat(any(), anyLong(), anyLong(), any());
@@ -242,7 +239,7 @@ class ShoppingAgentChatIntegrationTest {
         when(ai.chat(any(), anyLong(), anyLong(), any())).thenAnswer((final InvocationOnMock call) -> {
             final AgentChatContext context = call.getArgument(3);
             assertThat(context.requireProduct(ISBN).quantity()).isZero();
-            add.execute(new AddCartItemCommand(userId, userId, 3));
+            cartService.addCartItem(new AddCartItemCommand(userId, userId, 3));
             return shop(2);
         });
         final ChatResponseSnapshot response = chats.send(command("race", "1번 2권 담아줘"));
@@ -304,7 +301,7 @@ class ShoppingAgentChatIntegrationTest {
 
     @Test
     void 삭제_후_과거_응답을_열어도_당시_카드와_문장을_복원한다() {
-        add.execute(new AddCartItemCommand(userId, userId, 2));
+        cartService.addCartItem(new AddCartItemCommand(userId, userId, 2));
         when(ai.chat(any(), anyLong(), anyLong(), any()))
             .thenReturn(new AgentDecision("shop", "뺐습니다", null, List.of(new AgentAction("remove", ISBN, null)), null, List.of(), null));
         assertThat(chats.send(command("remove", "1번 빼줘")).execution().status()).isEqualTo("applied");

@@ -2,23 +2,33 @@ package com.book.common.config.warmup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.filter.OncePerRequestFilter;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -29,20 +39,26 @@ import org.springframework.web.client.RestClient;
         "app.warmup.max-duration=10s",
         "app.warmup.request-timeout=2s"
     })
-@Import(AppWarmupIntegrationTest.ProbeStatusRecorderConfig.class)
+@Import(AppWarmupIntegrationTest.WarmupProbeObserverConfig.class)
 @ActiveProfiles("test")
+@Testcontainers
 @Tag("integration")
 class AppWarmupIntegrationTest {
+    @Container
+    @ServiceConnection(name = "redis")
+    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:8.0").withExposedPorts(6379);
+
     @LocalServerPort
     private int port;
 
     @Autowired
-    private ProbeStatusRecorder probeStatusRecorder;
+    private WarmupProbeObserverFilter probeObserverFilter;
 
     @Test
-    void 웜업_중에는_503을_반환하고_완료_후_프로브_200과_웜업_성공_메트릭을_기록한다() {
-        assertThat(probeStatusRecorder.healthStatusDuringStartup()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
-        assertThat(probeStatusRecorder.readinessStatusDuringStartup()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+    void 웜업_요청_처리_중에는_503을_반환하고_완료_후_프로브_200과_웜업_성공_메트릭을_기록한다() {
+        assertThat(probeObserverFilter.observedDuringWarmup()).isTrue();
+        assertThat(probeObserverFilter.healthStatusDuringWarmup()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+        assertThat(probeObserverFilter.readinessStatusDuringWarmup()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
 
         final RestClient client = RestClient.builder().baseUrl("http://127.0.0.1:" + port).build();
         final ResponseEntity<String> healthResponse = client.get().uri("/actuator/health").retrieve().toEntity(String.class);
@@ -64,38 +80,52 @@ class AppWarmupIntegrationTest {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class ProbeStatusRecorderConfig {
+    static class WarmupProbeObserverConfig {
         @Bean
-        ProbeStatusRecorder probeStatusRecorder(final Environment environment) {
-            return new ProbeStatusRecorder(environment);
+        WarmupProbeObserverFilter warmupProbeObserverFilter(final Environment environment) {
+            return new WarmupProbeObserverFilter(environment);
         }
     }
 
-    static class ProbeStatusRecorder implements ApplicationRunner {
+    static class WarmupProbeObserverFilter extends OncePerRequestFilter {
         private final Environment environment;
+        private final AtomicBoolean observed = new AtomicBoolean(false);
         private final AtomicInteger healthStatus = new AtomicInteger(-1);
         private final AtomicInteger readinessStatus = new AtomicInteger(-1);
 
-        ProbeStatusRecorder(final Environment environment) {
+        WarmupProbeObserverFilter(final Environment environment) {
             this.environment = environment;
         }
 
         @Override
-        public void run(final ApplicationArguments args) {
-            final Integer localPort = environment.getProperty("local.server.port", Integer.class);
-            if (localPort == null) {
-                return;
+        protected void doFilterInternal(
+            final HttpServletRequest request,
+            final HttpServletResponse response,
+            final FilterChain filterChain
+        ) throws ServletException, IOException {
+            if ("/api/v1/categories".equals(request.getRequestURI()) && observed.compareAndSet(false, true)) {
+                final Integer localPort = environment.getProperty("local.server.port", Integer.class);
+                if (localPort != null) {
+                    final RestClient client = RestClient.builder()
+                        .baseUrl("http://127.0.0.1:" + localPort)
+                        .requestFactory(new JdkClientHttpRequestFactory())
+                        .build();
+                    healthStatus.set(fetchStatus(client, "/actuator/health"));
+                    readinessStatus.set(fetchStatus(client, "/actuator/health/readiness"));
+                }
             }
-            final RestClient client = RestClient.builder().baseUrl("http://127.0.0.1:" + localPort).build();
-            healthStatus.set(fetchStatus(client, "/actuator/health"));
-            readinessStatus.set(fetchStatus(client, "/actuator/health/readiness"));
+            filterChain.doFilter(request, response);
         }
 
-        int healthStatusDuringStartup() {
+        boolean observedDuringWarmup() {
+            return observed.get();
+        }
+
+        int healthStatusDuringWarmup() {
             return healthStatus.get();
         }
 
-        int readinessStatusDuringStartup() {
+        int readinessStatusDuringWarmup() {
             return readinessStatus.get();
         }
 

@@ -23,6 +23,8 @@ public record AppWarmupProperties(
         "/api/v1/reviews/count?targetType=PRODUCT&targetId=1",
         "/api/v1/products/1"
     }) List<String> paths) {
+    private static final Duration MIN_DURATION = Duration.ofMillis(1);
+
     public AppWarmupProperties {
         if (totalRequests < 1) {
             throw new IllegalArgumentException("app.warmup.total-requests must be at least 1.");
@@ -30,11 +32,11 @@ public record AppWarmupProperties(
         if (concurrency < 1) {
             throw new IllegalArgumentException("app.warmup.concurrency must be at least 1.");
         }
-        if (maxDuration == null || !maxDuration.isPositive()) {
-            throw new IllegalArgumentException("app.warmup.max-duration must be positive.");
+        if (maxDuration == null || maxDuration.compareTo(MIN_DURATION) < 0) {
+            throw new IllegalArgumentException("app.warmup.max-duration must be at least 1ms.");
         }
-        if (requestTimeout == null || !requestTimeout.isPositive()) {
-            throw new IllegalArgumentException("app.warmup.request-timeout must be positive.");
+        if (requestTimeout == null || requestTimeout.compareTo(MIN_DURATION) < 0) {
+            throw new IllegalArgumentException("app.warmup.request-timeout must be at least 1ms.");
         }
         if (paths == null || paths.isEmpty()) {
             throw new IllegalArgumentException("app.warmup.paths must not be empty.");

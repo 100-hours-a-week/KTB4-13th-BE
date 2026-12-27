@@ -1,8 +1,7 @@
 package com.book.common.config.warmup;
 
-import java.io.IOException;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
+import java.net.http.HttpClient;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -18,15 +17,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpRequest;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 /**
  * 내장 웹 서버 기동 직후 트래픽 투입({@code ReadinessState.ACCEPTING_TRAFFIC}) 전에 읽기 전용 자체 HTTP 요청을 보내 JVM·스프링
  * 경로를 예열합니다.
  */
+@Order(Ordered.LOWEST_PRECEDENCE)
 @RequiredArgsConstructor
 public class AppWarmupRunner implements ApplicationRunner {
     private static final Logger LOGGER = LoggerFactory.getLogger(AppWarmupRunner.class);
@@ -54,7 +56,11 @@ public class AppWarmupRunner implements ApplicationRunner {
         final AtomicInteger failedCount = new AtomicInteger(0);
         final AtomicBoolean timedOut = new AtomicBoolean(false);
 
-        final RestClient restClient = buildRestClient(baseUrl);
+        final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(properties.requestTimeout())
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+        final RestClient restClient = buildRestClient(baseUrl, httpClient);
         LOGGER.info("[APP_WARMUP] 웜업을 시작합니다. totalRequests={} concurrency={} paths={} maxDurationMs={}",
             properties.totalRequests(), workerCount, properties.paths().size(), properties.maxDuration().toMillis());
 
@@ -64,9 +70,10 @@ public class AppWarmupRunner implements ApplicationRunner {
                 executeWorkerLoop(restClient, deadlineNanos, issuedCount, succeededCount, failedCount, timedOut);
                 return null;
             };
+            final long remainingNanos = Math.max(1L, deadlineNanos - System.nanoTime());
             final List<Future<Void>> futures = executor.invokeAll(
                 Collections.nCopies(workerCount, workerTask),
-                properties.maxDuration().toNanos(),
+                remainingNanos,
                 TimeUnit.NANOSECONDS);
             inspectWorkerResults(futures, timedOut);
         } catch (final InterruptedException exception) {
@@ -75,23 +82,13 @@ public class AppWarmupRunner implements ApplicationRunner {
             LOGGER.warn("[APP_WARMUP] 웜업 실행 중 예기치 않은 오류가 발생해 기동을 계속합니다. message={}", exception.getMessage());
         } finally {
             executor.shutdownNow();
-            final int succeeded = succeededCount.get();
-            final int failed = failedCount.get();
-            final long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
-            LOGGER.info("[APP_WARMUP] 웜업을 종료합니다. completed={} succeeded2xx={} failed={} timedOut={} elapsedMs={}",
-                succeeded + failed, succeeded, failed, timedOut.get(), elapsedMs);
+            httpClient.shutdownNow();
+            logSummary(succeededCount.get(), failedCount.get(), timedOut.get(), startNanos);
         }
     }
 
-    private RestClient buildRestClient(final String baseUrl) {
-        final SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory() {
-            @Override
-            protected void prepareConnection(final HttpURLConnection connection, final String httpMethod) throws IOException {
-                super.prepareConnection(connection, httpMethod);
-                connection.setInstanceFollowRedirects(false);
-            }
-        };
-        requestFactory.setConnectTimeout(properties.requestTimeout());
+    private RestClient buildRestClient(final String baseUrl, final HttpClient httpClient) {
+        final JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(properties.requestTimeout());
         return RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
     }
@@ -156,5 +153,16 @@ public class AppWarmupRunner implements ApplicationRunner {
                 LOGGER.warn("[APP_WARMUP] 웜업 작업자 실행 중 오류가 발생했습니다. message={}", exception.getCause().getMessage());
             }
         }
+    }
+
+    private void logSummary(final int succeeded, final int failed, final boolean timedOut, final long startNanos) {
+        final long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+        if (succeeded == 0) {
+            LOGGER.warn("[APP_WARMUP] 웜업 성공 요청 없이 종료했습니다. completed={} succeeded2xx={} failed={} timedOut={} elapsedMs={}",
+                succeeded + failed, succeeded, failed, timedOut, elapsedMs);
+            return;
+        }
+        LOGGER.info("[APP_WARMUP] 웜업을 종료합니다. completed={} succeeded2xx={} failed={} timedOut={} elapsedMs={}",
+            succeeded + failed, succeeded, failed, timedOut, elapsedMs);
     }
 }

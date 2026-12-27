@@ -18,8 +18,12 @@ class AppWarmupPropertiesTest {
     }
 
     @Test
-    void 최대_소요_시간과_요청_타임아웃은_양수여야_한다() {
+    void 최대_소요_시간과_요청_타임아웃은_1ms_이상이어야_한다() {
         assertThatThrownBy(() -> new AppWarmupProperties(1, 1, Duration.ZERO, Duration.ofSeconds(1), List.of("/a")))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AppWarmupProperties(1, 1, Duration.ofNanos(999_999L), Duration.ofSeconds(1), List.of("/a")))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AppWarmupProperties(1, 1, Duration.ofSeconds(1), Duration.ofNanos(1L), List.of("/a")))
             .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new AppWarmupProperties(1, 1, Duration.ofSeconds(1), Duration.ofMillis(-1), List.of("/a")))
             .isInstanceOf(IllegalArgumentException.class);

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.book.core.product.application.result.ProductDetail;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -24,7 +25,8 @@ class CaffeineProductDetailCacheTest {
     private static final long PRODUCT_ID = 20L;
 
     private final RedisProductDetailCache redisCache = mock(RedisProductDetailCache.class);
-    private final CaffeineProductDetailCache cache = new CaffeineProductDetailCache(redisCache);
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+    private final CaffeineProductDetailCache cache = new CaffeineProductDetailCache(redisCache, meterRegistry);
     private final ProductDetail before = mock(ProductDetail.class);
     private final ProductDetail after = mock(ProductDetail.class);
 
@@ -35,6 +37,10 @@ class CaffeineProductDetailCacheTest {
         assertThat(getDetail()).containsSame(before);
         assertThat(getDetail()).containsSame(before);
         verify(redisCache, times(1)).getDetail(eq(PRODUCT_ID), any());
+        assertThat(meterRegistry.get("cache.gets").tag("cache", "product_detail").tag("result", "hit").functionCounter().count())
+            .isEqualTo(1.0);
+        assertThat(meterRegistry.get("cache.gets").tag("cache", "product_detail").tag("result", "miss").functionCounter().count())
+            .isEqualTo(1.0);
 
         Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(getDetail()).containsSame(after));
     }

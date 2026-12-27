@@ -47,11 +47,33 @@ class RequestMdcFilterTest {
         request.addHeader(RequestMdcFilter.REQUEST_ID_HEADER, requestId);
         final MockHttpServletResponse response = new MockHttpServletResponse();
 
-        filter.doFilter(request, response, (final var servletRequest,
+        filter.doFilter(request, response, (
+            final var servletRequest,
             final var servletResponse) -> assertThat(MDC.get(RequestMdcFilter.REQUEST_ID_MDC_KEY)).isEqualTo(requestId));
 
         assertThat(response.getHeader(RequestMdcFilter.REQUEST_ID_HEADER)).isEqualTo(requestId);
         assertMdcIsCleared();
+    }
+
+    @Test
+    void 요청_header의_ID가_길거나_허용되지_않은_문자를_포함하면_새_ID를_생성한다() throws ServletException, IOException {
+        final String tooLong = "a".repeat(65);
+        final String invalidChars = "bad\nid with space";
+
+        for (final String invalid : new String[] {tooLong, invalidChars}) {
+            final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/books");
+            request.addHeader(RequestMdcFilter.REQUEST_ID_HEADER, invalid);
+            final MockHttpServletResponse response = new MockHttpServletResponse();
+
+            filter.doFilter(request, response, (final var servletRequest, final var servletResponse) -> {
+                final String resolved = MDC.get(RequestMdcFilter.REQUEST_ID_MDC_KEY);
+                assertThat(resolved).matches("[0-9a-f]{32}");
+                assertThat(resolved).isNotEqualTo(invalid);
+            });
+
+            assertThat(response.getHeader(RequestMdcFilter.REQUEST_ID_HEADER)).matches("[0-9a-f]{32}");
+            assertMdcIsCleared();
+        }
     }
 
     @Test

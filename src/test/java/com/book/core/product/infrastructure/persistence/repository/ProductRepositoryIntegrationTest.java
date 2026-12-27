@@ -66,10 +66,10 @@ class ProductRepositoryIntegrationTest {
         final var describedProduct = productService.getProductDetail(new GetProductDetailCommand(9841L));
         final var undescribedProduct = productService.getProductDetail(new GetProductDetailCommand(9842L));
 
-        assertThat(describedProduct.description()).isEqualTo("마음을 다독이는 산문집");
-        assertThat(describedProduct.category()).isEqualTo("소설");
-        assertThat(undescribedProduct.description()).isNull();
-        assertThat(undescribedProduct.category()).isEqualTo("소설");
+        assertThat(describedProduct.detail().description()).isEqualTo("마음을 다독이는 산문집");
+        assertThat(describedProduct.detail().category()).isEqualTo("소설");
+        assertThat(undescribedProduct.detail().description()).isNull();
+        assertThat(undescribedProduct.detail().category()).isEqualTo("소설");
     }
 
     @Test

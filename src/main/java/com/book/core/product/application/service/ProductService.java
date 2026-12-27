@@ -51,14 +51,7 @@ public class ProductService {
     private final InvalidateProductCacheUseCase invalidateProductCacheUseCase;
     private final InvalidateProductPopularityListCacheUseCase invalidateProductPopularityListCacheUseCase;
 
-    public GetProductDetailResult getProductDetail(final GetProductDetailCommand command) {
-        final Long productId = command.productId();
-        final ProductDetail detail = getProductDetailForDisplayUseCase.execute(productId);
-        final int stockQuantity = getProductStockUseCase.execute(productId);
-        return GetProductDetailResult.from(detail, stockQuantity).withCouponIds(detailCouponIdReader.execute(productId));
-    }
-
-    public ProductDetailWithoutStock getProductDetailWithoutStock(final GetProductDetailCommand command) {
+    public ProductDetailWithoutStock getProductDetail(final GetProductDetailCommand command) {
         final ProductDetail detail = getProductDetailForDisplayUseCase.execute(command.productId());
         return new ProductDetailWithoutStock(detail, detailCouponIdReader.execute(detail.productId()));
     }

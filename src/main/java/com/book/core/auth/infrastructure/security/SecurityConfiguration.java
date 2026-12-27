@@ -12,6 +12,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.config.observation.SecurityObservationSettings;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.web.SecurityFilterChain;
@@ -20,6 +21,12 @@ import org.springframework.web.cors.CorsConfigurationSource;
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 public class SecurityConfiguration {
+    @Bean
+    SecurityObservationSettings securityObservationSettings() {
+        // 필터마다 메트릭을 기록하면 요청당 CPU 비용이 큽니다. HTTP 요청·인증·인가 메트릭은 그대로 남습니다.
+        return SecurityObservationSettings.withDefaults().shouldObserveRequests(false).build();
+    }
+
     @Bean
     SecurityFilterChain securityFilterChain(
         final HttpSecurity http,
@@ -41,7 +48,7 @@ public class SecurityConfiguration {
                     "/api/v1/products/*/coupon-price",
                     "/api/v1/search")
                 .permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/products/*/stock", "/api/v2/products/*").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/products/*/stock").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/coupons", "/api/v1/reviews", "/api/v1/reviews/count").permitAll()
                 .requestMatchers(HttpMethod.POST, "/admin-api/v1/coupons").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/*/login", "/api/v1/auth/*/signup", "/api/v1/auth/reissue").permitAll()

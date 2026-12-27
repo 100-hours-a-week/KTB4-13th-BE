@@ -3,6 +3,7 @@ package com.book.core.coupon.infrastructure.cache;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -15,12 +16,17 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 
 class CaffeineProductCouponIdCacheTest {
-    private final CaffeineProductCouponIdCache cache = new CaffeineProductCouponIdCache();
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+    private final CaffeineProductCouponIdCache cache = new CaffeineProductCouponIdCache(meterRegistry);
 
     @Test
     void 저장한_쿠폰_ID를_재사용하고_1초_뒤_원본을_다시_조회한다() {
         assertThat(cache.getCouponIds(20L, () -> List.of(7L))).containsExactly(7L);
         assertThat(cache.getCouponIds(20L, () -> List.of(8L))).containsExactly(7L);
+        assertThat(meterRegistry.get("cache.gets").tag("cache", "product_coupon_ids").tag("result", "hit").functionCounter().count())
+            .isEqualTo(1.0);
+        assertThat(meterRegistry.get("cache.gets").tag("cache", "product_coupon_ids").tag("result", "miss").functionCounter().count())
+            .isEqualTo(1.0);
 
         Awaitility.await().atMost(Duration.ofSeconds(3))
             .untilAsserted(() -> assertThat(cache.getCouponIds(20L, () -> List.of(8L))).containsExactly(8L));

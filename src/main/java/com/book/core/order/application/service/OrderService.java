@@ -140,9 +140,15 @@ public class OrderService {
         final List<CreateNotificationCommand> commands = new ArrayList<>();
         lowStockQuantitiesByProductId.forEach((final Long productId, final Integer availableQuantity) -> {
             final String itemName = productsByProductId.get(productId).itemName();
-            final String title = availableQuantity == 0 ? "장바구니 상품 품절" : "장바구니 상품 품절 임박";
-            final String body = availableQuantity == 0 ? "장바구니에 담아둔 '" + itemName + "'의 재고가 모두 소진됐어요."
-                : "장바구니에 담아둔 '" + itemName + "'의 재고가 " + availableQuantity + "권 남았어요.";
+            final String title;
+            final String body;
+            if (availableQuantity == 0) {
+                title = "장바구니 상품 품절";
+                body = "장바구니에 담아둔 '" + itemName + "'의 재고가 모두 소진됐어요.";
+            } else {
+                title = "장바구니 상품 품절 임박";
+                body = "장바구니에 담아둔 '" + itemName + "'의 재고가 " + availableQuantity + "권 남았어요.";
+            }
             for (final Long userId : getCartUserIdsByProductIdUseCase.execute(productId)) {
                 if (!userId.equals(orderUserId)) {
                     commands.add(new CreateNotificationCommand(userId, title, body));

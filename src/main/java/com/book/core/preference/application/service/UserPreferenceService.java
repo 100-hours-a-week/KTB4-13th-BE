@@ -49,6 +49,8 @@ import org.springframework.stereotype.Service;
 public class UserPreferenceService {
     private static final int CONVERSATION_CHUNK_SESSIONS = 100;
     private static final long CONVERSATION_CHUNK_MESSAGES = 1_000;
+    private static final Set<ErrorCode> RETRYABLE_EXTRACTION_ERRORS =
+        Set.of(ErrorCode.AI_MEMORY_EXTRACTION_UNAVAILABLE, ErrorCode.AI_MEMORY_EXTRACTION_TIMEOUT);
     private static final int EXTRACTION_MAX_ATTEMPTS = 3;
     private static final long EXTRACTION_RETRY_DELAY_SECONDS = 2;
 
@@ -215,8 +217,8 @@ public class UserPreferenceService {
             try {
                 return extractUserMemoriesUseCase.execute(command);
             } catch (final CoreException exception) {
-                if (attempt >= EXTRACTION_MAX_ATTEMPTS || (exception.errorCode() != ErrorCode.AI_MEMORY_EXTRACTION_UNAVAILABLE
-                    && exception.errorCode() != ErrorCode.AI_MEMORY_EXTRACTION_TIMEOUT)) {
+                if (attempt >= EXTRACTION_MAX_ATTEMPTS || exception.errorCode() == null
+                    || !RETRYABLE_EXTRACTION_ERRORS.contains(exception.errorCode())) {
                     throw exception;
                 }
                 waitFor(EXTRACTION_RETRY_DELAY_SECONDS);

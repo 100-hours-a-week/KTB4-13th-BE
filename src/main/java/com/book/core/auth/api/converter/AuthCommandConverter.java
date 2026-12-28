@@ -10,6 +10,7 @@ import com.book.core.user.domain.ProviderType;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
+import org.springframework.web.util.WebUtils;
 
 @Component
 public class AuthCommandConverter {
@@ -22,14 +23,10 @@ public class AuthCommandConverter {
     }
 
     private String extractRefreshToken(final HttpServletRequest request) {
-        final Cookie[] cookies = request.getCookies();
-        if (cookies != null) {
-            for (final Cookie cookie : cookies) {
-                if (RefreshTokenCookieFactory.COOKIE_NAME.equals(cookie.getName())) {
-                    return cookie.getValue();
-                }
-            }
+        final Cookie cookie = WebUtils.getCookie(request, RefreshTokenCookieFactory.COOKIE_NAME);
+        if (cookie == null) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
-        throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        return cookie.getValue();
     }
 }

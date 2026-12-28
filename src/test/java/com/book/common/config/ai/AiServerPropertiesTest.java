@@ -21,8 +21,8 @@ class AiServerPropertiesTest {
 
     @Test
     void 설정값이_없으면_빈_문자열로_바인딩된다() {
-        // ai.yml의 ${AI_BASE_URL:}/${AI_SERVICE_TOKEN:} 기본값이 실제로 만들어내는 빈 문자열을 재현한다.
-        // 이 테스트는 ai.yml을 로드하지 않으므로, 그 기본값 해석 결과를 property 값으로 직접 제공한다.
+        // application.yaml의 ${AI_BASE_URL:}/${AI_SERVICE_TOKEN:} 기본값이 실제로 만들어내는 빈 문자열을 재현한다.
+        // 이 테스트는 application.yaml을 로드하지 않으므로, 그 기본값 해석 결과를 property 값으로 직접 제공한다.
         contextRunner.withPropertyValues("ai.base-url=", "ai.service-token=").run(context -> {
             final AiServerProperties properties = context.getBean(AiServerProperties.class);
             assertThat(properties.baseUrl()).isEqualTo("");

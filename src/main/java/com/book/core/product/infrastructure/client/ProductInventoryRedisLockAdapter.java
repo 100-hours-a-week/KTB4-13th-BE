@@ -50,12 +50,12 @@ public class ProductInventoryRedisLockAdapter implements ProductInventoryLockPor
             recordAcquisition(timer, "acquired");
             return Collections.unmodifiableMap(new LinkedHashMap<>(acquiredTokens));
         } catch (final CoreException exception) {
-            releaseAcquiredLocks(acquiredTokens);
+            releaseAll(acquiredTokens);
             final String result = exception.errorCode() == ErrorCode.PRODUCT_INVENTORY_LOCK_TIMEOUT ? "timeout" : "unavailable";
             recordAcquisition(timer, result);
             throw exception;
         } catch (final RuntimeException exception) {
-            releaseAcquiredLocks(acquiredTokens);
+            releaseAll(acquiredTokens);
             recordAcquisition(timer, "unavailable");
             throw new CoreException(ErrorCode.PRODUCT_INVENTORY_LOCK_UNAVAILABLE, exception);
         }
@@ -64,14 +64,8 @@ public class ProductInventoryRedisLockAdapter implements ProductInventoryLockPor
     @Override
     public void releaseAll(final Map<Long, String> lockTokensByProductId) {
         final List<Map.Entry<Long, String>> locks = new ArrayList<>(lockTokensByProductId.entrySet());
-        Collections.reverse(locks);
-        for (final Map.Entry<Long, String> lock : locks) {
-            try {
-                redisTemplate.execute(RELEASE_LOCK_SCRIPT, List.of(lockKey(lock.getKey())), lock.getValue());
-            } catch (final RuntimeException exception) {
-                log.atError().addKeyValue("productId", lock.getKey()).log("[INVENTORY] Redis 재고 락 해제에 실패했습니다. TTL 만료까지 락이 유지됩니다.",
-                    exception);
-            }
+        for (final Map.Entry<Long, String> lock : locks.reversed()) {
+            releaseLock(lock.getKey(), lock.getValue());
         }
     }
 
@@ -108,12 +102,13 @@ public class ProductInventoryRedisLockAdapter implements ProductInventoryLockPor
         }
     }
 
-    private void releaseAcquiredLocks(final Map<Long, String> acquiredTokens) {
-        releaseAll(acquiredTokens);
-    }
-
     private void releaseLock(final Long productId, final String token) {
-        releaseAll(Map.of(productId, token));
+        try {
+            redisTemplate.execute(RELEASE_LOCK_SCRIPT, List.of(lockKey(productId)), token);
+        } catch (final RuntimeException exception) {
+            log.atError().addKeyValue("productId", productId).log("[INVENTORY] Redis 재고 락 해제에 실패했습니다. TTL 만료까지 락이 유지됩니다.",
+                exception);
+        }
     }
 
     private void recordAcquisition(final Timer.Sample timer, final String result) {

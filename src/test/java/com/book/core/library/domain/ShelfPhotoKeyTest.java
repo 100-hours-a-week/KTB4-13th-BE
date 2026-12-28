@@ -14,10 +14,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ShelfPhotoKeyTest {
     private static final UUID ID = UUID.fromString("0b6f5d1e-6c3a-4e8a-9d2b-1f0e7c6a5b4d");
 
-    @Test
-    void JPEG와_PNG는_회원별_경로에_형식에_맞는_확장자로_키를_만든다() {
-        assertThat(ShelfPhotoKey.create(42L, "image/jpeg", 1, ID)).isEqualTo("shelf-photos/42/" + ID + ".jpg");
-        assertThat(ShelfPhotoKey.create(42L, "image/png", ShelfPhotoKey.MAX_BYTES, ID)).isEqualTo("shelf-photos/42/" + ID + ".png");
+    @ParameterizedTest
+    @CsvSource({"image/jpeg,1,jpg", "image/png,10485760,png"})
+    void 지원하는_사진은_회원별_경로와_형식에_맞는_확장자로_키를_만든다(
+        final String contentType,
+        final long contentLength,
+        final String extension
+    ) {
+        assertThat(ShelfPhotoKey.create(42L, contentType, contentLength, ID)).isEqualTo("shelf-photos/42/" + ID + "." + extension);
     }
 
     @ParameterizedTest

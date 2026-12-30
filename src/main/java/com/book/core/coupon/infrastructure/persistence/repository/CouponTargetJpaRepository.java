@@ -8,6 +8,12 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 public interface CouponTargetJpaRepository extends JpaRepository<CouponTarget, Long> {
+    @Query("select count(p) from Product p join p.book b where p.id in :ids and p.deletedAt is null and b.deletedAt is null")
+    long countProducts(final Collection<Long> ids);
+
+    @Query("select count(c) from Category c where c.id in :ids and c.deletedAt is null")
+    long countCategories(final Collection<Long> ids);
+
     List<CouponTarget> findByTargetTypeAndTargetIdInAndDeletedAtIsNull(final CouponTargetType targetType, final Collection<Long> targetIds);
 
     @Query("""

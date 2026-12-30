@@ -19,6 +19,7 @@ import com.book.common.exception.ErrorCode;
 import com.book.core.product.api.converter.ProductCommandConverter;
 import com.book.core.product.api.converter.ProductResultConverter;
 import com.book.core.product.application.command.GetProductCouponPriceCommand;
+import com.book.core.product.application.command.GetProductDetailCommand;
 import com.book.core.product.application.result.ProductDetail;
 import com.book.core.product.application.result.ProductDetailWithoutStock;
 import com.book.core.product.application.result.ProductCouponPriceResult;
@@ -36,6 +37,10 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.Test;
+import org.springdoc.core.configuration.SpringDocConfiguration;
+import org.springdoc.core.properties.SpringDocConfigProperties;
+import org.springdoc.webmvc.core.configuration.MultipleOpenApiSupportConfiguration;
+import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -46,10 +51,6 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springdoc.core.configuration.SpringDocConfiguration;
-import org.springdoc.core.properties.SpringDocConfigProperties;
-import org.springdoc.webmvc.core.configuration.MultipleOpenApiSupportConfiguration;
-import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration;
 
 @WebMvcTest(ProductController.class)
 @Import({ProductCommandConverter.class, ProductResultConverter.class, SwaggerConfig.class, UserIdMvcConfig.class})
@@ -70,6 +71,7 @@ class ProductControllerTest {
 
     @Test
     void 분리한_상세와_재고를_공개_API로_조회한다() throws Exception {
+        authenticateAs(42L);
         when(productService.getProductDetail(any()))
             .thenReturn(new ProductDetailWithoutStock(
                 new ProductDetail(20L, "상품명", null, "작가", "출판사", LocalDate.of(2026, 1, 1), "소설", null, BigDecimal.TEN, BigDecimal.ONE),
@@ -79,6 +81,7 @@ class ProductControllerTest {
         mvc.perform(get("/api/v1/products/{productId}", 20)).andExpect(status().isOk())
             .andExpect(jsonPath("$.data.productId").value(20)).andExpect(jsonPath("$.data.couponIds[0]").value(1))
             .andExpect(jsonPath("$.data.stockQuantity").doesNotExist());
+        verify(productService).getProductDetail(new GetProductDetailCommand(20L, 42L));
         mvc.perform(get("/api/v1/products/{productId}/stock", 20)).andExpect(status().isOk())
             .andExpect(jsonPath("$.data.productId").value(20)).andExpect(jsonPath("$.data.stockQuantity").value(10));
     }
@@ -99,7 +102,7 @@ class ProductControllerTest {
             .andExpect(jsonPath("$.data.reviewRate").value(0)).andExpect(jsonPath("$.data.stockQuantity").doesNotExist())
             .andExpect(jsonPath("$.data.couponIds[0]").value(1)).andExpect(jsonPath("$.data.coupons").doesNotExist());
 
-        verify(productService).getProductDetail(any());
+        verify(productService).getProductDetail(new GetProductDetailCommand(20L));
     }
 
     @Test

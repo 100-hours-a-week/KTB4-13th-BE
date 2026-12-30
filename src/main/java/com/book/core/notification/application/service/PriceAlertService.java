@@ -1,0 +1,108 @@
+package com.book.core.notification.application.service;
+
+import com.book.common.exception.CoreException;
+import com.book.common.exception.ErrorCode;
+import com.book.core.coupon.application.result.CouponPriceDrop;
+import com.book.core.coupon.application.usecase.GetBestCouponUseCase;
+import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
+import com.book.core.notification.application.command.CreateNotificationCommand;
+import com.book.core.notification.application.result.PriceAlertJob;
+import com.book.core.notification.application.usecase.CreateNotificationUseCase;
+import com.book.core.notification.application.usecase.PriceAlertJobUseCase;
+import com.book.core.product.application.command.GetProductDetailCommand;
+import com.book.core.product.application.result.GetProductDetailResult;
+import com.book.core.product.application.usecase.GetProductDetailUseCase;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class PriceAlertService {
+    private static final DateTimeFormatter EXPIRY = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private final PriceAlertJobUseCase jobs;
+    private final GetProductDetailUseCase products;
+    private final GetCouponTargetsUseCase targets;
+    private final GetBestCouponUseCase prices;
+    private final CreateNotificationUseCase notifications;
+    private final MeterRegistry metrics;
+    private final Clock clock;
+
+    public void discover() {
+        final LocalDateTime now = LocalDateTime.now(clock);
+        final long deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
+        while (System.nanoTime() < deadline && jobs.discoverPage(now)) {
+            dispatch();
+        }
+    }
+
+    public void dispatch() {
+        for (final PriceAlertJob job : jobs.due(LocalDateTime.now(clock))) {
+            try {
+                final Optional<CreateNotificationCommand> message = evaluate(job);
+                if (notifications.finishPriceAlert(job, message)) {
+                    metrics.counter("price.alert.saved").increment();
+                    metrics.timer("price.alert.delay").record(Duration.between(job.startsAt(), LocalDateTime.now(clock)));
+                }
+            } catch (final RuntimeException exception) {
+                log.warn("[PRICE_ALERT] 가격 알림 처리 실패. jobId={}, failures={}", job.id(), job.failures(), exception);
+                if (jobs.fail(job, LocalDateTime.now(clock))) {
+                    metrics.counter("price.alert.failure", "result", failureType(job)).increment();
+                }
+            }
+        }
+    }
+
+    private String failureType(final PriceAlertJob job) {
+        if (job.failures() >= 3) {
+            return "failed";
+        }
+        return "retry";
+    }
+
+    private Optional<CreateNotificationCommand> evaluate(final PriceAlertJob job) {
+        final GetProductDetailResult product;
+        try {
+            product = products.execute(new GetProductDetailCommand(job.productId()));
+        } catch (final CoreException exception) {
+            if (exception.errorCode() == ErrorCode.PRODUCT_NOT_FOUND) {
+                return Optional.empty();
+            }
+            throw exception;
+        }
+        if (product.stockQuantity() <= 0) {
+            return Optional.empty();
+        }
+        final Set<Long> current = targets.execute(List.of(job.productId()));
+        if (current.isEmpty()) {
+            return Optional.empty();
+        }
+        final Set<Long> starting = jobs.startingCoupons(job.startsAt(), current);
+        if (starting.isEmpty()) {
+            return Optional.empty();
+        }
+        final Set<Long> previous = new HashSet<>(current);
+        previous.removeAll(starting);
+        return prices
+            .compare(job.userId(), product.discountedPrice(), previous, product.discountedPrice(), current, LocalDateTime.now(clock))
+            .filter((final CouponPriceDrop drop) -> !drop.coupon().owned() && starting.contains(drop.coupon().couponId()))
+            .map((final CouponPriceDrop drop) -> message(job.userId(), product.itemName(), drop));
+    }
+
+    private CreateNotificationCommand message(final Long userId, final String name, final CouponPriceDrop drop) {
+        final String body = "‘%s’ 예상 구매가가 %s원에서 %s원으로 내렸어요. ‘%s’ 쿠폰을 받아 사용하세요. 만료 시각은 %s입니다."
+            .formatted(name, drop.before().stripTrailingZeros().toPlainString(), drop.after().stripTrailingZeros().toPlainString(),
+                drop.coupon().couponName(), drop.expiredAt().format(EXPIRY));
+        return new CreateNotificationCommand(userId, "관심 상품 쿠폰 적용가 하락", body);
+    }
+}

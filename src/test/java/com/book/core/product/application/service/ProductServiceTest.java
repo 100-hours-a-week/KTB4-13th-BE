@@ -34,6 +34,7 @@ import com.book.core.product.application.usecase.GetProductDetailUseCase;
 import com.book.core.product.application.command.DeactivateProductCommand;
 import com.book.core.product.application.usecase.DeactivateProductUseCase;
 import com.book.core.product.application.usecase.GetProductStockUseCase;
+import com.book.core.product.application.usecase.RecordProductViewUseCase;
 import com.book.core.product.application.usecase.InvalidateProductCacheUseCase;
 import com.book.core.product.application.usecase.InvalidateProductPopularityListCacheUseCase;
 import com.book.core.product.application.usecase.GetProductsUseCase;
@@ -61,11 +62,13 @@ class ProductServiceTest {
     private final GetProductDetailCouponIdsUseCase detailCouponIdReader = mock(GetProductDetailCouponIdsUseCase.class);
     private final GetCouponTargetsUseCase couponTargetReader = mock(GetCouponTargetsUseCase.class);
     private final GetBestCouponUseCase bestCouponReader = mock(GetBestCouponUseCase.class);
+    private final RecordProductViewUseCase viewRecorder = mock(RecordProductViewUseCase.class);
     private final ProductService productService = new ProductService(useCase, getProductsUseCase, refreshProductPopularitySnapshotUseCase,
         couponTargetReader, detailCouponIdReader, bestCouponReader, mock(GetRestockCandidatesUseCase.class),
         mock(CreateProductRestockUseCase.class),
         mock(GetReceivableRestocksUseCase.class), mock(ReceiveProductRestockUseCase.class),
-        detailReader, stockReader, deactivateProductUseCase, invalidateProductCacheUseCase, invalidateProductPopularityListCacheUseCase);
+        detailReader, stockReader, deactivateProductUseCase, invalidateProductCacheUseCase, invalidateProductPopularityListCacheUseCase,
+        viewRecorder);
 
     @Test
     void 상품_상세에_관련_활성_쿠폰_ID만_연결한다() {
@@ -80,7 +83,18 @@ class ProductServiceTest {
         final InOrder order = inOrder(detailReader, detailCouponIdReader);
         order.verify(detailReader).execute(20L);
         order.verify(detailCouponIdReader).execute(20L);
-        verifyNoInteractions(stockReader);
+        verifyNoInteractions(stockReader, viewRecorder);
+    }
+
+    @Test
+    void 로그인_회원의_조회_기록_저장이_실패해도_상세를_반환한다() {
+        final ProductDetail detail = new ProductDetail(20L, "상품명", null, "작가", "출판사", java.time.LocalDate.of(2026, 1, 1), "소설", null,
+            BigDecimal.TEN, BigDecimal.ONE);
+        when(detailReader.execute(20L)).thenReturn(detail);
+        org.mockito.Mockito.doThrow(new IllegalStateException()).when(viewRecorder).execute(42L, 20L);
+
+        assertThat(productService.getProductDetail(new GetProductDetailCommand(20L, 42L)).detail()).isEqualTo(detail);
+        verify(viewRecorder).execute(42L, 20L);
     }
 
     @Test

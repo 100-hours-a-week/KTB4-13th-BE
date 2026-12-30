@@ -14,8 +14,8 @@ import com.book.core.coupon.application.port.CouponCacheRepositoryPort;
 import com.book.core.coupon.application.port.CouponRepositoryPort;
 import com.book.core.coupon.application.port.OwnedCouponRepositoryPort;
 import com.book.core.coupon.application.result.BestCouponResult;
-import com.book.core.coupon.application.result.CouponIssueState;
 import com.book.core.coupon.application.result.CouponIssueState.Stock;
+import com.book.core.coupon.application.result.CouponIssueState;
 import com.book.core.coupon.domain.Coupon;
 import com.book.core.coupon.domain.CouponIssuePolicy;
 import com.book.core.coupon.domain.OwnedCoupon;
@@ -198,6 +198,36 @@ class GetBestCouponUseCaseTest {
     void 대상_쿠폰이_없으면_조회하지_않고_빈_결과다() {
         assertThat(useCase.execute(USER_ID, Set.of(), SALE_PRICE, now)).isEmpty();
         verifyNoInteractions(couponRepository);
+    }
+
+    @Test
+    void 기존_쿠폰보다_유리한_신규_쿠폰만_가격_하락으로_판정한다() {
+        coupons(fixed(1L, "1000"), fixed(2L, "1500"), fixed(3L, "2000"));
+        final var change = useCase.compare(USER_ID, SALE_PRICE, Set.of(1L), SALE_PRICE, Set.of(1L, 2L, 3L), now);
+        assertThat(change).hasValueSatisfying(drop -> {
+            assertThat(drop.before()).isEqualByComparingTo("17000");
+            assertThat(drop.after()).isEqualByComparingTo("16000");
+            assertThat(drop.coupon().couponId()).isEqualTo(3L);
+            assertThat(drop.expiredAt()).isEqualTo(now.plusDays(7));
+        });
+        soldOutCouponIds.add(3L);
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(2L), SALE_PRICE, Set.of(1L, 2L, 3L), now)).isEmpty();
+        org.mockito.Mockito.reset(couponRepository);
+        coupons(fixed(1L, "1000"), fixed(2L, "1000"));
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(1L), SALE_PRICE, Set.of(1L, 2L), now)).isEmpty();
+    }
+
+    @Test
+    void 발송_직전_마지막_쿠폰을_다른_회원이_받으면_가격_하락을_취소한다() {
+        final Coupon last = new Coupon(1L, "마지막", CouponType.FIXED_AMOUNT, BigDecimal.TEN, 1L, BigDecimal.ZERO,
+            null, now.plusDays(1), 1, 0, now);
+        coupons(last);
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(1L), now)).isPresent();
+        final CouponIssuePolicy cached = CouponIssuePolicy.from(last);
+        last.issue();
+        doReturn(new CouponIssueState(cached, Stock.UNKNOWN)).when(couponCacheRepository).getOrLoad(eq(1L), any());
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(1L), now)).isEmpty();
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(), now)).isEmpty();
     }
 
     private void coupons(final Coupon... coupons) {

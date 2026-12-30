@@ -1,0 +1,66 @@
+package com.book.core.notification.application.usecase;
+
+import com.book.common.annotation.UseCase;
+import com.book.core.notification.application.port.PriceAlertRepositoryPort;
+import com.book.core.notification.application.result.CouponAlertScan;
+import com.book.core.notification.application.result.PriceAlertJob;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
+
+@UseCase
+@RequiredArgsConstructor
+public class PriceAlertJobUseCase {
+    private static final int PAGE_SIZE = 100;
+    private final PriceAlertRepositoryPort jobs;
+
+    /** 작업 저장과 커서 이동은 함께 커밋한다. 한 상품의 마지막 페이지에서만 다음 상품으로 이동한다. */
+    @Transactional
+    public boolean discoverPage(final LocalDateTime now) {
+        final Optional<CouponAlertScan> pending = jobs.lockNextScan(now);
+        if (pending.isEmpty()) {
+            return false;
+        }
+        final CouponAlertScan scan = pending.get();
+        final Optional<Long> product = jobs.nextProduct(scan);
+        if (product.isEmpty()) {
+            jobs.advance(scan, scan.productCursor(), 0, true);
+            return true;
+        }
+        final long productId = product.get();
+        final List<Long> users = jobs.interestedUsers(scan, productId, PAGE_SIZE);
+        if (!users.isEmpty()) {
+            jobs.enqueue(scan, productId, users);
+        }
+        if (users.size() == PAGE_SIZE) {
+            jobs.advance(scan, scan.productCursor(), users.getLast(), false);
+        } else {
+            jobs.advance(scan, productId, 0, false);
+        }
+        return true;
+    }
+
+    @Transactional(readOnly = true)
+    public List<PriceAlertJob> due(final LocalDateTime now) {
+        return jobs.due(now, PAGE_SIZE);
+    }
+
+    @Transactional(readOnly = true)
+    public Set<Long> startingCoupons(final LocalDateTime startsAt, final Set<Long> couponIds) {
+        return jobs.startingCoupons(startsAt, couponIds);
+    }
+
+    @Transactional
+    public boolean fail(final PriceAlertJob job, final LocalDateTime now) {
+        final LocalDateTime retryAt = switch (job.failures()) {
+            case 0 -> now.plusSeconds(10);
+            case 1 -> now.plusMinutes(1);
+            case 2 -> now.plusMinutes(5);
+            default -> null;
+        };
+        return jobs.fail(job, retryAt);
+    }
+}

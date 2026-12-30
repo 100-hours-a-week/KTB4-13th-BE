@@ -1,12 +1,17 @@
 package com.book.core.notification.application.usecase;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
+import java.time.LocalDateTime;
+import java.util.Optional;
+import com.book.core.notification.application.result.PriceAlertJob;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.book.core.notification.application.command.CreateNotificationCommand;
+import com.book.core.notification.application.port.PriceAlertRepositoryPort;
 import com.book.core.notification.application.event.NotificationCreatedEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import com.book.core.notification.application.port.NotificationRepositoryPort;
@@ -26,8 +31,32 @@ class CreateNotificationUseCaseTest {
     NotificationRepositoryPort repository;
     @Mock
     ApplicationEventPublisher eventPublisher;
+    @Mock
+    private PriceAlertRepositoryPort jobs;
     @InjectMocks
     CreateNotificationUseCase useCase;
+
+    @Test
+    void 발송을_재실행해도_저장과_이벤트_발행은_한_번이다() {
+        final PriceAlertJob job = new PriceAlertJob(1L, LocalDateTime.now(), 42L, 2L, 0);
+        final Optional<CreateNotificationCommand> message = Optional.of(new CreateNotificationCommand(42L, "제목", "본문"));
+        final Notification saved = new Notification(42L, "제목", "본문");
+        ReflectionTestUtils.setField(saved, "id", 100L);
+        when(repository.save(any())).thenReturn(saved);
+        when(jobs.complete(job, "SENT")).thenReturn(true, false);
+        assertThat(useCase.finishPriceAlert(job, message)).isTrue();
+        assertThat(useCase.finishPriceAlert(job, message)).isFalse();
+        verify(repository).save(any());
+        verify(eventPublisher).publishEvent(new NotificationCreatedEvent(42L, 100L));
+    }
+
+    @Test
+    void 혜택이_사라지면_발송을_생략한다() {
+        final PriceAlertJob job = new PriceAlertJob(1L, LocalDateTime.now(), 42L, 2L, 0);
+        assertThat(useCase.finishPriceAlert(job, Optional.empty())).isFalse();
+        verify(jobs).complete(job, "SKIPPED");
+        verifyNoInteractions(repository, eventPublisher);
+    }
 
     @Test
     void 수신자와_내용을_저장하고_발급된_ID를_반환한다() {

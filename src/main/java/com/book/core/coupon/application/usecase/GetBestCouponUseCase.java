@@ -72,10 +72,12 @@ public class GetBestCouponUseCase {
             return Optional.empty();
         }
         final Set<Long> owned = new HashSet<>(usableIds(userId, ids, now));
+        final Set<Long> issued = ownedCouponRepository.findIssuedCouponIds(userId, ids);
         final List<Coupon> candidates = new ArrayList<>();
         for (final Coupon coupon : couponRepository.findActiveByIds(ids)) {
             if (!owned.contains(coupon.id())) {
-                final Availability availability = liveAvailability(userId, coupon, now);
+                final Availability availability = issued.contains(coupon.id()) ? Availability.SOLD_OUT
+                    : liveAvailability(userId, coupon, now);
                 if (availability == Availability.SOLD_OUT) {
                     continue;
                 }
@@ -95,7 +97,7 @@ public class GetBestCouponUseCase {
 
     /** 접수했지만 아직 DB에 저장되지 않은 쿠폰만 RESERVED로 본다. Redis를 읽지 못하면 호출자가 재시도하도록 예외를 전파한다. */
     private Availability liveAvailability(final Long userId, final Coupon coupon, final LocalDateTime now) {
-        if (!coupon.isIssuableAt(now) || ownedCouponRepository.existsByUserIdAndCouponId(userId, coupon.id())) {
+        if (!coupon.isIssuableAt(now)) {
             return Availability.SOLD_OUT;
         }
         final Availability availability = couponStockPort.availability(coupon.id(), userId);

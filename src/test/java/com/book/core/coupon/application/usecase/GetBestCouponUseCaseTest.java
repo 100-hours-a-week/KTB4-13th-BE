@@ -261,7 +261,7 @@ class GetBestCouponUseCaseTest {
     @Test
     void 이미_사용한_쿠폰은_접수_기록이_남아도_비교하지_않는다() {
         coupons(fixed(1L, "3000"));
-        when(ownedCouponRepository.existsByUserIdAndCouponId(USER_ID, 1L)).thenReturn(true);
+        when(ownedCouponRepository.findIssuedCouponIds(USER_ID, Set.of(1L))).thenReturn(Set.of(1L));
         when(couponStockPort.availability(1L, USER_ID)).thenReturn(Availability.RESERVED);
 
         assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(1L), now)).isEmpty();

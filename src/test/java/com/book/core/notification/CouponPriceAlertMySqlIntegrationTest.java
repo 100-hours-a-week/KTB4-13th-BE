@@ -164,6 +164,7 @@ class CouponPriceAlertMySqlIntegrationTest {
             1L, BigDecimal.ZERO, null, 10, start.plusHours(1), start.plusDays(1), List.of(701L), List.of()));
         when(cache.getOrLoad(anyLong(), any())).thenAnswer((final InvocationOnMock invocation) -> new CouponIssueState(
             invocation.<Supplier<CouponIssuePolicy>>getArgument(1).get(), CouponIssueState.Stock.AVAILABLE));
+        when(stock.availability(anyLong(), anyLong())).thenReturn(CouponStockPort.Availability.AVAILABLE);
         jdbc.execute("ALTER TABLE notifications ADD CONSTRAINT fail_one CHECK (user_id <> 702)");
         alerts.discover();
         alerts.dispatch();

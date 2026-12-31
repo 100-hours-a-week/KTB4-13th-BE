@@ -3,6 +3,8 @@ package com.book.core.coupon.application.usecase;
 import com.book.common.annotation.UseCase;
 import com.book.core.coupon.application.port.CouponCacheRepositoryPort;
 import com.book.core.coupon.application.port.CouponRepositoryPort;
+import com.book.core.coupon.application.port.CouponStockPort.Availability;
+import com.book.core.coupon.application.port.CouponStockPort;
 import com.book.core.coupon.application.port.OwnedCouponRepositoryPort;
 import com.book.core.coupon.application.result.BestCouponResult;
 import com.book.core.coupon.application.result.CouponIssueState.Stock;
@@ -13,6 +15,7 @@ import com.book.core.coupon.domain.CouponIssuePolicy;
 import com.book.core.coupon.domain.OwnedCoupon;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -37,6 +40,7 @@ public class GetBestCouponUseCase {
     private final CouponRepositoryPort couponRepository;
     private final OwnedCouponRepositoryPort ownedCouponRepository;
     private final CouponCacheRepositoryPort couponCacheRepository;
+    private final CouponStockPort couponStockPort;
 
     @Transactional(readOnly = true)
     public Optional<BestCouponResult> execute(
@@ -67,16 +71,38 @@ public class GetBestCouponUseCase {
         if (ids.isEmpty()) {
             return Optional.empty();
         }
-        final Set<Long> owned = usableIds(userId, ids, now);
-        final List<Coupon> candidates = eligible(userId, ids, now, owned).stream()
-            .filter((final Coupon coupon) -> owned.contains(coupon.id()) || (coupon.isIssuableAt(now) && !coupon.isSoldOut()))
-            .toList();
+        final Set<Long> owned = new HashSet<>(usableIds(userId, ids, now));
+        final List<Coupon> candidates = new ArrayList<>();
+        for (final Coupon coupon : couponRepository.findActiveByIds(ids)) {
+            if (!owned.contains(coupon.id())) {
+                final Availability availability = liveAvailability(userId, coupon, now);
+                if (availability == Availability.SOLD_OUT) {
+                    continue;
+                }
+                if (availability == Availability.RESERVED) {
+                    owned.add(coupon.id());
+                }
+            }
+            candidates.add(coupon);
+        }
         final BigDecimal before = previousPrice.subtract(best(candidates, owned, previousIds, previousPrice)
             .map(CouponPriceCandidate::discountAmount).orElse(BigDecimal.ZERO));
         return best(candidates, owned, currentIds, currentPrice)
             .filter((final CouponPriceCandidate winner) -> currentPrice.subtract(winner.discountAmount()).compareTo(before) < 0)
             .map((final CouponPriceCandidate winner) -> new CouponPriceDrop(before, currentPrice.subtract(winner.discountAmount()),
                 winner.toResult(), winner.coupon().expiredAt()));
+    }
+
+    /** 접수했지만 아직 DB에 저장되지 않은 쿠폰만 RESERVED로 본다. Redis를 읽지 못하면 호출자가 재시도하도록 예외를 전파한다. */
+    private Availability liveAvailability(final Long userId, final Coupon coupon, final LocalDateTime now) {
+        if (!coupon.isIssuableAt(now) || ownedCouponRepository.existsByUserIdAndCouponId(userId, coupon.id())) {
+            return Availability.SOLD_OUT;
+        }
+        final Availability availability = couponStockPort.availability(coupon.id(), userId);
+        if (availability == Availability.AVAILABLE && coupon.isSoldOut()) {
+            return Availability.SOLD_OUT;
+        }
+        return availability;
     }
 
     private Set<Long> usableIds(final Long userId, final Collection<Long> ids, final LocalDateTime now) {

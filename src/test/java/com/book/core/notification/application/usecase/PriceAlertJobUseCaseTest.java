@@ -42,18 +42,17 @@ class PriceAlertJobUseCaseTest {
     @Test
     void 마지막_페이지가_끝날_때까지_같은_상품에서_회원_커서만_옮긴다() {
         final CouponAlertScan first = new CouponAlertScan(3L, now, 5L, 0L);
-        final CouponAlertScan resumed = new CouponAlertScan(3L, now, 5L, 100L);
+        final CouponAlertScan resumed = new CouponAlertScan(3L, now, 7L, 100L);
         final CouponAlertScan last = new CouponAlertScan(3L, now, 7L, 0L);
         final List<Long> users = LongStream.rangeClosed(1, 100).boxed().toList();
         when(jobs.lockNextScan(now)).thenReturn(Optional.of(first)).thenReturn(Optional.of(resumed))
             .thenReturn(Optional.of(last)).thenReturn(Optional.empty());
         when(jobs.nextProduct(first)).thenReturn(Optional.of(7L));
-        when(jobs.nextProduct(resumed)).thenReturn(Optional.of(7L));
         when(jobs.interestedUsers(first, 7L, 100)).thenReturn(users);
         when(jobs.interestedUsers(resumed, 7L, 100)).thenReturn(List.of(101L));
 
         assertThat(useCase.discoverPage(now)).isTrue();
-        verify(jobs).advance(first, 5L, 100L, false);
+        verify(jobs).advance(first, 7L, 100L, false);
         assertThat(useCase.discoverPage(now)).isTrue();
         verify(jobs).enqueue(resumed, 7L, List.of(101L));
         verify(jobs).advance(resumed, 7L, 0L, false);

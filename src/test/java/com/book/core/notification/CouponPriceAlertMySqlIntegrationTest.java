@@ -88,6 +88,40 @@ class CouponPriceAlertMySqlIntegrationTest {
     }
 
     @Test
+    void 페이지_사이에_상품이_품절돼도_그_상품의_남은_회원과_다음_상품의_회원을_모두_등록한다() {
+        final LocalDateTime now = LocalDateTime.now(TimeConfig.SERVICE_ZONE).withNano(0);
+        jdbc.update("insert into users(id,nickname) values (900,'user900')");
+        for (final long id : List.of(901L, 902L)) {
+            jdbc.update("""
+                insert into books(id,title,author,publisher,category,published_at)
+                values (?,'book','author','publisher','novel','2025-01-01')
+                """, id);
+            jdbc.update("""
+                insert into products(id,book_id,name,sale_price,discounted_price,cost_price)
+                values (?,?,'도서',20000,18000,10000)
+                """, id, id);
+            jdbc.update("insert into product_inventory(product_id,on_hand_quantity,reserved_quantity) values (?,10,0)", id);
+        }
+        for (long userId = 1000; userId <= 1100; userId++) {
+            jdbc.update("insert into users(id,nickname) values (?,?)", userId, "user" + userId);
+            jdbc.update("insert into user_library_books(user_id,book_id,added_at) values (?,901,?)", userId, now);
+        }
+        jdbc.update("insert into user_library_books(user_id,book_id,added_at) values (900,902,?)", now);
+        coupons.createCoupon(new CreateCouponCommand("두 상품", CouponType.FIXED_AMOUNT, BigDecimal.valueOf(1000), 1L, BigDecimal.ZERO,
+            null, 10, now.minusMinutes(1), now.plusDays(1), List.of(901L, 902L), List.of()));
+
+        assertThat(jobs.discoverPage(now)).isTrue();
+        jdbc.update("update product_inventory set on_hand_quantity=0 where product_id=901");
+        for (int page = 0; page < 5; page++) {
+            jobs.discoverPage(now);
+        }
+
+        assertThat(jdbc.queryForList("select user_id from price_alert_jobs where product_id=902", Long.class)).containsExactly(900L);
+        assertThat(jdbc.queryForObject("select count(*) from price_alert_jobs where product_id=901", Integer.class)).isEqualTo(101);
+        jdbc.update("delete from price_alert_jobs where product_id in (901,902)");
+    }
+
+    @Test
     void 조회_기록은_최근_30일만_포함하고_중복_관심과_동시_쿠폰은_하나로_합친다() {
         final LocalDateTime start = LocalDateTime.now(TimeConfig.SERVICE_ZONE).withNano(0).minusMinutes(1);
         jdbc.update("""

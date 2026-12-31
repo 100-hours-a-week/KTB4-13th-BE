@@ -25,7 +25,8 @@ public class PriceAlertJobUseCase {
             return false;
         }
         final CouponAlertScan scan = pending.get();
-        final Optional<Long> product = jobs.nextProduct(scan);
+        // 회원 커서가 남아 있으면 재고가 바뀌어도 처리 중이던 상품을 이어서 조회한다.
+        final Optional<Long> product = scan.userCursor() > 0 ? Optional.of(scan.productCursor()) : jobs.nextProduct(scan);
         if (product.isEmpty()) {
             jobs.advance(scan, scan.productCursor(), 0, true);
             return true;
@@ -36,7 +37,7 @@ public class PriceAlertJobUseCase {
             jobs.enqueue(scan, productId, users);
         }
         if (users.size() == PAGE_SIZE) {
-            jobs.advance(scan, scan.productCursor(), users.getLast(), false);
+            jobs.advance(scan, productId, users.getLast(), false);
         } else {
             jobs.advance(scan, productId, 0, false);
         }

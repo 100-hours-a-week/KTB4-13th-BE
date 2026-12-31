@@ -19,4 +19,6 @@ public interface CouponTargetRepositoryPort {
     List<CouponTarget> findActiveByTargetTypeAndTargetIds(final CouponTargetType targetType, final Collection<Long> targetIds);
 
     List<Long> findCategoryIdsByProductIds(final Collection<Long> productIds);
+
+    List<Long> findProductIdsByCategoryIds(final Collection<Long> categoryIds);
 }

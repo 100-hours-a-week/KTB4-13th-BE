@@ -21,4 +21,10 @@ public interface CouponTargetJpaRepository extends JpaRepository<CouponTarget, L
         WHERE productCategory.product.id IN :productIds AND productCategory.deletedAt IS NULL
         """)
     List<Long> findCategoryIdsByProductIds(final Collection<Long> productIds);
+
+    @Query("""
+        SELECT DISTINCT productCategory.product.id FROM ProductCategory productCategory
+        WHERE productCategory.category.id IN :categoryIds AND productCategory.deletedAt IS NULL
+        """)
+    List<Long> findProductIdsByCategoryIds(final Collection<Long> categoryIds);
 }

@@ -51,4 +51,9 @@ public class CouponTargetRepositoryAdapter implements CouponTargetRepositoryPort
     public List<Long> findCategoryIdsByProductIds(final Collection<Long> productIds) {
         return couponTargetRepository.findCategoryIdsByProductIds(productIds);
     }
+
+    @Override
+    public List<Long> findProductIdsByCategoryIds(final Collection<Long> categoryIds) {
+        return couponTargetRepository.findProductIdsByCategoryIds(categoryIds);
+    }
 }

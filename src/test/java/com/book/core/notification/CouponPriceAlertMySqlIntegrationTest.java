@@ -127,7 +127,7 @@ class CouponPriceAlertMySqlIntegrationTest {
         jdbc.update("""
             insert into users(id,nickname) values
                 (701,'user701'),(702,'user702'),(703,'user703'),(704,'user704'),(705,'user705'),(706,'user706'),
-                (707,'user707')
+                (707,'user707'),(708,'user708')
             """);
         jdbc.update("""
             insert into books(id,title,author,publisher,category,published_at)
@@ -143,6 +143,7 @@ class CouponPriceAlertMySqlIntegrationTest {
         jdbc.update("insert into carts(id,user_id) values (701,701)");
         jdbc.update("insert into cart_item(cart_id,product_id,quantity) values (701,701,1)");
         jdbc.update("insert into user_library_books(user_id,book_id,added_at) values (701,701,?),(703,701,?)", start, start);
+        jdbc.update("insert into user_library_books(user_id,book_id,added_at,deleted_at) values (708,701,?,?)", start, start);
         views.record(701L, 701L, start);
         views.record(702L, 701L, start.minusDays(30));
         views.record(702L, 701L, start.minusDays(31));

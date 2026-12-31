@@ -1,9 +1,11 @@
 CREATE TABLE product_views (
     user_id BIGINT NOT NULL,
     product_id BIGINT NOT NULL,
-    viewed_at DATETIME(6) NOT NULL,
-    PRIMARY KEY (user_id, product_id),
-    INDEX idx_views_product_time (product_id, viewed_at, user_id)
+    viewed_on DATE NOT NULL,
+    first_viewed_at DATETIME(6) NOT NULL,
+    last_viewed_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (user_id, product_id, viewed_on),
+    INDEX idx_views_product_time (product_id, last_viewed_at, first_viewed_at, user_id)
 ) ENGINE=InnoDB;
 
 CREATE INDEX idx_target_coupon_active ON coupon_target (coupon_id, deleted_at, target_type, target_id);

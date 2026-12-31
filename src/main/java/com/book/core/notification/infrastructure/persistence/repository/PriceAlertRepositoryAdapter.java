@@ -56,7 +56,7 @@ class PriceAlertRepositoryAdapter implements PriceAlertRepositoryPort {
                 WHERE p.id = :product AND l.deleted_at IS NULL AND l.user_id > :cursor
                 UNION ALL
                 SELECT user_id FROM product_views WHERE product_id = :product AND user_id > :cursor
-                    AND viewed_at BETWEEN :since AND :start
+                    AND last_viewed_at >= :since AND first_viewed_at <= :start
             ) interested JOIN users u ON u.id = interested.user_id
             WHERE u.deleted_at IS NULL ORDER BY u.id LIMIT :size
             """).param("product", productId).param("cursor", scan.userCursor()).param("since", scan.startsAt().minusDays(30))

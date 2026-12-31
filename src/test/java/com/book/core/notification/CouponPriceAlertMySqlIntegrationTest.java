@@ -126,7 +126,8 @@ class CouponPriceAlertMySqlIntegrationTest {
         final LocalDateTime start = LocalDateTime.now(TimeConfig.SERVICE_ZONE).withNano(0).minusMinutes(1);
         jdbc.update("""
             insert into users(id,nickname) values
-                (701,'user701'),(702,'user702'),(703,'user703'),(704,'user704'),(705,'user705'),(706,'user706')
+                (701,'user701'),(702,'user702'),(703,'user703'),(704,'user704'),(705,'user705'),(706,'user706'),
+                (707,'user707')
             """);
         jdbc.update("""
             insert into books(id,title,author,publisher,category,published_at)
@@ -145,9 +146,12 @@ class CouponPriceAlertMySqlIntegrationTest {
         views.record(701L, 701L, start);
         views.record(702L, 701L, start.minusDays(30));
         views.record(702L, 701L, start.minusDays(31));
+        views.record(702L, 701L, start.minusDays(30).minusSeconds(1));
         views.record(704L, 701L, start.minusDays(30).minusSeconds(1));
         views.record(705L, 701L, start.minusMinutes(1));
         views.record(706L, 701L, start.minusDays(1));
+        views.record(707L, 701L, start.minusSeconds(1));
+        views.record(707L, 701L, start.plusSeconds(10));
         assertThatThrownBy(() -> coupons.createCoupon(new CreateCouponCommand("잘못된 대상",
             CouponType.FIXED_AMOUNT, BigDecimal.ONE, 1L, BigDecimal.ZERO, null, 1, start, start.plusDays(1),
             List.of(999999L), List.of()))).isInstanceOf(CoreException.class);
@@ -163,16 +167,16 @@ class CouponPriceAlertMySqlIntegrationTest {
         jdbc.execute("ALTER TABLE notifications ADD CONSTRAINT fail_one CHECK (user_id <> 702)");
         alerts.discover();
         alerts.dispatch();
-        assertThat(jdbc.queryForObject("select count(*) from price_alert_jobs", Long.class)).isEqualTo(5);
+        assertThat(jdbc.queryForObject("select count(*) from price_alert_jobs", Long.class)).isEqualTo(6);
         assertThat(jdbc.queryForList("select user_id from notifications order by user_id", Long.class))
-            .containsExactly(701L, 703L, 705L, 706L);
+            .containsExactly(701L, 703L, 705L, 706L, 707L);
         assertThat(jdbc.queryForObject("select state from price_alert_jobs where user_id=702", String.class)).isEqualTo("PENDING");
         jdbc.execute("ALTER TABLE notifications DROP CHECK fail_one");
         jdbc.update("update price_alert_jobs set next_attempt_at=? where user_id=702", start);
         alerts.discover();
         alerts.dispatch();
         assertThat(jdbc.queryForList("select user_id from notifications order by user_id", Long.class))
-            .containsExactly(701L, 702L, 703L, 705L, 706L);
+            .containsExactly(701L, 702L, 703L, 705L, 706L, 707L);
         assertThat(jdbc.queryForObject("select body from notifications where user_id=701", String.class))
             .contains("도서", "18000", "16000", "할인702");
     }

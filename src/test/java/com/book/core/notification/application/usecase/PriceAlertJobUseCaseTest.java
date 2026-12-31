@@ -1,12 +1,15 @@
 package com.book.core.notification.application.usecase;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.book.core.notification.application.port.PriceAlertRepositoryPort;
 import com.book.core.notification.application.result.CouponAlertScan;
+import com.book.core.notification.application.result.PriceAlertFailure;
 import com.book.core.notification.application.result.PriceAlertJob;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -65,7 +68,8 @@ class PriceAlertJobUseCaseTest {
     void 최초_실패와_재시도_세_번을_구분한다() {
         for (final int attempt : List.of(0, 1, 2, 3)) {
             final PriceAlertJob job = new PriceAlertJob(1L, now, 2L, 3L, attempt);
-            useCase.fail(job, now);
+            when(jobs.fail(eq(job), any())).thenReturn(true);
+            assertThat(useCase.fail(job, now)).contains(attempt == 3 ? PriceAlertFailure.FAILED : PriceAlertFailure.RETRY);
             if (attempt == 3) {
                 verify(jobs).fail(job, null);
             } else {

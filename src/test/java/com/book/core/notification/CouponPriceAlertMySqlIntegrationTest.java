@@ -70,8 +70,8 @@ class CouponPriceAlertMySqlIntegrationTest {
         final long id = jdbc.queryForObject("select id from price_alert_jobs where user_id=801", Long.class);
         for (final int failures : List.of(0, 1, 2, 3)) {
             final PriceAlertJob job = new PriceAlertJob(id, now, 801L, 801L, failures);
-            assertThat(jobs.fail(job, now)).isTrue();
-            assertThat(jobs.fail(job, now)).isFalse();
+            assertThat(jobs.fail(job, now)).isPresent();
+            assertThat(jobs.fail(job, now)).isEmpty();
             if (failures < 3) {
                 final long delay = List.of(10L, 60L, 300L).get(failures);
                 assertThat(jobs.due(now.plusSeconds(delay - 1))).extracting(PriceAlertJob::id).doesNotContain(id);

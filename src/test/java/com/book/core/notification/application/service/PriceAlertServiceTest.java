@@ -1,6 +1,8 @@
 package com.book.core.notification.application.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -9,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.book.core.coupon.application.usecase.GetBestCouponUseCase;
 import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
+import com.book.core.notification.application.result.PriceAlertFailure;
 import com.book.core.notification.application.result.PriceAlertJob;
 import com.book.core.notification.application.usecase.CreateNotificationUseCase;
 import com.book.core.notification.application.usecase.PriceAlertJobUseCase;
@@ -65,6 +68,23 @@ class PriceAlertServiceTest {
         verify(jobs, times(2)).startingCoupons(now, Set.of(3L));
         verify(products, times(3)).execute(new GetProductDetailCommand(7L));
         verify(notifications).finishPriceAlert(second, Optional.empty());
+    }
+
+    @Test
+    void 실패_지표는_저장된_결과만_집계한다() {
+        final PriceAlertJob retried = new PriceAlertJob(1L, now, 41L, 7L, 0);
+        final PriceAlertJob failed = new PriceAlertJob(2L, now, 42L, 7L, 3);
+        final PriceAlertJob taken = new PriceAlertJob(3L, now, 43L, 7L, 0);
+        when(jobs.due(now)).thenReturn(List.of(retried, failed, taken)).thenReturn(List.of());
+        when(products.execute(any())).thenThrow(new IllegalStateException("조회 실패"));
+        when(jobs.fail(eq(retried), any())).thenReturn(Optional.of(PriceAlertFailure.RETRY));
+        when(jobs.fail(eq(failed), any())).thenReturn(Optional.of(PriceAlertFailure.FAILED));
+        when(jobs.fail(eq(taken), any())).thenReturn(Optional.empty());
+
+        service.dispatch();
+
+        assertThat(metrics.counter("price.alert.failure", "result", "retry").count()).isEqualTo(1);
+        assertThat(metrics.counter("price.alert.failure", "result", "failed").count()).isEqualTo(1);
     }
 
     private GetProductDetailResult product() {

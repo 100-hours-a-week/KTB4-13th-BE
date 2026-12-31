@@ -6,6 +6,7 @@ import com.book.core.coupon.application.result.CouponPriceDrop;
 import com.book.core.coupon.application.usecase.GetBestCouponUseCase;
 import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
 import com.book.core.notification.application.command.CreateNotificationCommand;
+import com.book.core.notification.application.result.PriceAlertFailure;
 import com.book.core.notification.application.result.PriceAlertJob;
 import com.book.core.notification.application.usecase.CreateNotificationUseCase;
 import com.book.core.notification.application.usecase.PriceAlertJobUseCase;
@@ -20,6 +21,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -74,18 +76,10 @@ public class PriceAlertService {
                 }
             } catch (final RuntimeException exception) {
                 log.warn("[PRICE_ALERT] 가격 알림 처리 실패. jobId={}, failures={}", job.id(), job.failures(), exception);
-                if (jobs.fail(job, LocalDateTime.now(clock))) {
-                    metrics.counter("price.alert.failure", "result", failureType(job)).increment();
-                }
+                jobs.fail(job, LocalDateTime.now(clock)).ifPresent((final PriceAlertFailure failure) -> metrics
+                    .counter("price.alert.failure", "result", failure.name().toLowerCase(Locale.ROOT)).increment());
             }
         }
-    }
-
-    private String failureType(final PriceAlertJob job) {
-        if (job.failures() >= 3) {
-            return "failed";
-        }
-        return "retry";
     }
 
     private Optional<CreateNotificationCommand> evaluate(

@@ -3,6 +3,7 @@ package com.book.core.notification.application.usecase;
 import com.book.common.annotation.UseCase;
 import com.book.core.notification.application.port.PriceAlertRepositoryPort;
 import com.book.core.notification.application.result.CouponAlertScan;
+import com.book.core.notification.application.result.PriceAlertFailure;
 import com.book.core.notification.application.result.PriceAlertJob;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -54,14 +55,18 @@ public class PriceAlertJobUseCase {
         return jobs.startingCoupons(startsAt, couponIds);
     }
 
+    /** 저장한 결과를 반환한다. 다른 실행이 먼저 처리한 작업이면 비어 있다. */
     @Transactional
-    public boolean fail(final PriceAlertJob job, final LocalDateTime now) {
+    public Optional<PriceAlertFailure> fail(final PriceAlertJob job, final LocalDateTime now) {
         final LocalDateTime retryAt = switch (job.failures()) {
             case 0 -> now.plusSeconds(10);
             case 1 -> now.plusMinutes(1);
             case 2 -> now.plusMinutes(5);
             default -> null;
         };
-        return jobs.fail(job, retryAt);
+        if (!jobs.fail(job, retryAt)) {
+            return Optional.empty();
+        }
+        return Optional.of(retryAt == null ? PriceAlertFailure.FAILED : PriceAlertFailure.RETRY);
     }
 }

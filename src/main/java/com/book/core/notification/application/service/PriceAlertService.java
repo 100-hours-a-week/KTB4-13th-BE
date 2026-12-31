@@ -29,6 +29,8 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class PriceAlertService {
+    // 스케줄러 스레드를 오래 점유하지 않도록 조회와 발송을 각각 이 시간 안에 멈춘다.
+    private static final Duration RUN_LIMIT = Duration.ofSeconds(10);
     private static final DateTimeFormatter EXPIRY = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private final PriceAlertJobUseCase jobs;
     private final GetProductDetailUseCase products;
@@ -40,14 +42,27 @@ public class PriceAlertService {
 
     public void discover() {
         final LocalDateTime now = LocalDateTime.now(clock);
-        final long deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
-        while (System.nanoTime() < deadline && jobs.discoverPage(now)) {
-            dispatch();
+        final long deadline = System.nanoTime() + RUN_LIMIT.toNanos();
+        boolean found = true;
+        while (found && System.nanoTime() < deadline) {
+            found = jobs.discoverPage(now);
         }
     }
 
     public void dispatch() {
-        for (final PriceAlertJob job : jobs.due(LocalDateTime.now(clock))) {
+        final long deadline = System.nanoTime() + RUN_LIMIT.toNanos();
+        List<PriceAlertJob> batch = jobs.due(LocalDateTime.now(clock));
+        while (!batch.isEmpty()) {
+            dispatch(batch);
+            if (System.nanoTime() >= deadline) {
+                return;
+            }
+            batch = jobs.due(LocalDateTime.now(clock));
+        }
+    }
+
+    private void dispatch(final List<PriceAlertJob> batch) {
+        for (final PriceAlertJob job : batch) {
             try {
                 final Optional<CreateNotificationCommand> message = evaluate(job);
                 if (notifications.finishPriceAlert(job, message)) {

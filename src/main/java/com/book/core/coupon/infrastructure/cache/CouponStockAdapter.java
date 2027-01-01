@@ -31,6 +31,8 @@ public class CouponStockAdapter implements CouponStockPort {
 
     private static final RedisScript<Long> REPAIR = longLuaScript("lua/repair-coupon-reconciliation.lua");
 
+    private static final RedisScript<Long> AVAILABILITY = longLuaScript("lua/read-coupon-availability.lua");
+
     private final StringRedisTemplate redisTemplate;
     private final LoadingCache<String, Boolean> couponSoldOutCache;
     private final SoldOutProperties soldOutProperties;
@@ -44,6 +46,18 @@ public class CouponStockAdapter implements CouponStockPort {
     @Override
     public boolean hasSoldOutSignal(final Long couponId) {
         return Boolean.TRUE.equals(couponSoldOutCache.get(soldOutKey(couponId)));
+    }
+
+    @Override
+    public Availability availability(final long couponId, final long userId) {
+        final long result = runForLong(redisTemplate, AVAILABILITY,
+            List.of("coupon:" + couponId + ":stock", soldOutKey(couponId), "coupon:" + couponId + ":reservations"), userId);
+        return switch ((int) result) {
+            case 1 -> Availability.AVAILABLE;
+            case 0 -> Availability.SOLD_OUT;
+            case -1 -> Availability.RESERVED;
+            default -> throw new IllegalStateException("예상치 못한 Lua 결과: " + result);
+        };
     }
 
     @Override

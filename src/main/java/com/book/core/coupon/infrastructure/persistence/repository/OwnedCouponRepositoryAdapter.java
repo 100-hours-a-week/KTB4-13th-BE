@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -23,6 +24,11 @@ public class OwnedCouponRepositoryAdapter implements OwnedCouponRepositoryPort {
     @Override
     public boolean existsByUserIdAndCouponId(final Long userId, final Long couponId) {
         return queryRepository.existsByUserIdAndCouponId(userId, couponId);
+    }
+
+    @Override
+    public Set<Long> findIssuedCouponIds(final Long userId, final Collection<Long> couponIds) {
+        return queryRepository.findIssuedCouponIds(userId, couponIds);
     }
 
     @Override

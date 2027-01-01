@@ -30,7 +30,7 @@ class ProductViewMySqlIntegrationTest {
     private JdbcTemplate jdbc;
 
     @Test
-    void 날짜별_처음과_마지막_조회_시각을_저장하고_해당_회원의_기록만_지운다() {
+    void 날짜별_처음과_마지막_조회_시각과_조회_횟수를_저장하고_해당_회원의_기록만_지운다() {
         final LocalDateTime noon = LocalDateTime.of(2027, 1, 1, 12, 0);
         views.record(41L, 20L, noon);
         views.record(41L, 20L, noon.plusHours(1));
@@ -42,7 +42,8 @@ class ProductViewMySqlIntegrationTest {
             SELECT COUNT(*) FROM product_views
             WHERE user_id = 41 AND viewed_on = '2027-01-01' AND HOUR(first_viewed_at) = 11 AND HOUR(last_viewed_at) = 13
             """, Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM product_views WHERE user_id = 41", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForList("SELECT view_count FROM product_views WHERE user_id = 41 ORDER BY viewed_on", Integer.class))
+            .containsExactly(3, 1);
 
         views.deleteByUserId(41L);
 

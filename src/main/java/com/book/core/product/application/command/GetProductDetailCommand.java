@@ -4,7 +4,11 @@ import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
 
 // @formatter:off
-public record GetProductDetailCommand(Long productId) {
+public record GetProductDetailCommand(Long productId, Long userId) {
+    public GetProductDetailCommand(final Long productId) {
+        this(productId, null);
+    }
+
     public static GetProductDetailCommand of(final Long productId) {
         return new GetProductDetailCommand(productId);
     }

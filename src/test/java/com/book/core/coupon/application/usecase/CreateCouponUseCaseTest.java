@@ -51,7 +51,7 @@ class CreateCouponUseCaseTest {
         final var result = useCase.execute(command);
 
         assertThat(result.id()).isEqualTo(10L);
-        verify(targets).register(10L, List.of(1L), List.of(2L));
+        verify(targets).register(10L, startsAt, List.of(1L), List.of(2L));
         verify(couponStockPort).initialize(10L, 5);
     }
 }

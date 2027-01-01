@@ -28,7 +28,7 @@ public class CreateCouponUseCase {
             command.minOrderAmount(), command.maxDiscountAmount(), command.expiredAt(), command.totalQuantity(), command.startsAt());
         final Coupon savedCoupon = couponRepository.save(coupon);
 
-        targets.register(savedCoupon.id(), command.productIds(), command.categoryIds());
+        targets.register(savedCoupon.id(), savedCoupon.startsAt(), command.productIds(), command.categoryIds());
         couponStockPort.initialize(savedCoupon.id(), savedCoupon.totalQuantity());
 
         return CouponResult.from(savedCoupon);

@@ -10,6 +10,7 @@ import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -21,6 +22,11 @@ class OwnedCouponQueryRepository {
     boolean existsByUserIdAndCouponId(final Long userId, final Long couponId) {
         return queryFactory.selectOne().from(ownedCoupon).where(ownedCoupon.userId.eq(userId), ownedCoupon.couponId.eq(couponId))
             .fetchFirst() != null;
+    }
+
+    Set<Long> findIssuedCouponIds(final Long userId, final Collection<Long> couponIds) {
+        return Set.copyOf(queryFactory.select(ownedCoupon.couponId).from(ownedCoupon)
+            .where(ownedCoupon.userId.eq(userId), ownedCoupon.couponId.in(couponIds)).fetch());
     }
 
     List<OwnedCoupon> findUsable(final Long userId, final LocalDateTime now) {

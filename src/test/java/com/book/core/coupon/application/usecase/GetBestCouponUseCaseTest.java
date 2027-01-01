@@ -1,6 +1,7 @@
 package com.book.core.coupon.application.usecase;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -12,10 +13,13 @@ import static org.mockito.Mockito.when;
 
 import com.book.core.coupon.application.port.CouponCacheRepositoryPort;
 import com.book.core.coupon.application.port.CouponRepositoryPort;
+import com.book.core.coupon.application.port.CouponStockPort.Availability;
+import com.book.core.coupon.application.port.CouponStockPort;
 import com.book.core.coupon.application.port.OwnedCouponRepositoryPort;
 import com.book.core.coupon.application.result.BestCouponResult;
-import com.book.core.coupon.application.result.CouponIssueState;
 import com.book.core.coupon.application.result.CouponIssueState.Stock;
+import com.book.core.coupon.application.result.CouponIssueState;
+import com.book.core.coupon.application.result.CouponPriceDrop;
 import com.book.core.coupon.domain.Coupon;
 import com.book.core.coupon.domain.CouponIssuePolicy;
 import com.book.core.coupon.domain.OwnedCoupon;
@@ -38,7 +42,9 @@ class GetBestCouponUseCaseTest {
     private final CouponRepositoryPort couponRepository = mock(CouponRepositoryPort.class);
     private final OwnedCouponRepositoryPort ownedCouponRepository = mock(OwnedCouponRepositoryPort.class);
     private final CouponCacheRepositoryPort couponCacheRepository = mock(CouponCacheRepositoryPort.class);
-    private final GetBestCouponUseCase useCase = new GetBestCouponUseCase(couponRepository, ownedCouponRepository, couponCacheRepository);
+    private final CouponStockPort couponStockPort = mock(CouponStockPort.class);
+    private final GetBestCouponUseCase useCase =
+        new GetBestCouponUseCase(couponRepository, ownedCouponRepository, couponCacheRepository, couponStockPort);
     private final LocalDateTime now = LocalDateTime.of(2026, 12, 9, 9, 0);
     private final Set<Long> soldOutCouponIds = new HashSet<>();
 
@@ -52,6 +58,7 @@ class GetBestCouponUseCaseTest {
             return new CouponIssueState(policy, Stock.UNKNOWN);
         });
         when(ownedCouponRepository.findUsableByCouponIds(eq(USER_ID), any(), eq(now))).thenReturn(List.of());
+        when(couponStockPort.availability(anyLong(), eq(USER_ID))).thenReturn(Availability.AVAILABLE);
     }
 
     @Test
@@ -198,6 +205,75 @@ class GetBestCouponUseCaseTest {
     void 대상_쿠폰이_없으면_조회하지_않고_빈_결과다() {
         assertThat(useCase.execute(USER_ID, Set.of(), SALE_PRICE, now)).isEmpty();
         verifyNoInteractions(couponRepository);
+    }
+
+    @Test
+    void 기존_쿠폰보다_유리한_신규_쿠폰만_가격_하락으로_판정한다() {
+        coupons(fixed(1L, "1000"), fixed(2L, "1500"), fixed(3L, "2000"));
+        final var change = useCase.compare(USER_ID, SALE_PRICE, Set.of(1L), SALE_PRICE, Set.of(1L, 2L, 3L), now);
+        assertThat(change).hasValueSatisfying(drop -> {
+            assertThat(drop.before()).isEqualByComparingTo("17000");
+            assertThat(drop.after()).isEqualByComparingTo("16000");
+            assertThat(drop.coupon().couponId()).isEqualTo(3L);
+            assertThat(drop.expiredAt()).isEqualTo(now.plusDays(7));
+        });
+        when(couponStockPort.availability(3L, USER_ID)).thenReturn(Availability.SOLD_OUT);
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(2L), SALE_PRICE, Set.of(1L, 2L, 3L), now)).isEmpty();
+        org.mockito.Mockito.reset(couponRepository);
+        coupons(fixed(1L, "1000"), fixed(2L, "1000"));
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(1L), SALE_PRICE, Set.of(1L, 2L), now)).isEmpty();
+    }
+
+    @Test
+    void 발송_직전_마지막_쿠폰을_다른_회원이_받으면_가격_하락을_취소한다() {
+        final Coupon last = new Coupon(1L, "마지막", CouponType.FIXED_AMOUNT, BigDecimal.TEN, 1L, BigDecimal.ZERO,
+            null, now.plusDays(1), 1, 0, now);
+        coupons(last);
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(1L), now)).isPresent();
+        final CouponIssuePolicy cached = CouponIssuePolicy.from(last);
+        last.issue();
+        doReturn(new CouponIssueState(cached, Stock.UNKNOWN)).when(couponCacheRepository).getOrLoad(eq(1L), any());
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(1L), now)).isEmpty();
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(), now)).isEmpty();
+    }
+
+    @Test
+    void DB에_재고가_남아도_Redis에서_마감된_쿠폰은_가격_하락으로_알리지_않는다() {
+        coupons(fixed(1L, "3000"));
+        when(couponStockPort.availability(1L, USER_ID)).thenReturn(Availability.SOLD_OUT);
+
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(1L), now)).isEmpty();
+    }
+
+    @Test
+    void 발급을_접수한_쿠폰은_마지막_한_장이어도_보유_쿠폰으로_비교한다() {
+        final Coupon accepted = fixed(1L, "3000");
+        coupons(accepted, fixed(2L, "2000"));
+        doReturn(new CouponIssueState(CouponIssuePolicy.from(accepted), Stock.EXHAUSTED)).when(couponCacheRepository)
+            .getOrLoad(eq(1L), any());
+        when(couponStockPort.availability(1L, USER_ID)).thenReturn(Availability.RESERVED);
+
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(1L), SALE_PRICE, Set.of(1L, 2L), now)).isEmpty();
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(1L), now))
+            .hasValueSatisfying((final CouponPriceDrop drop) -> assertThat(drop.coupon().owned()).isTrue());
+    }
+
+    @Test
+    void 이미_사용한_쿠폰은_접수_기록이_남아도_비교하지_않는다() {
+        coupons(fixed(1L, "3000"));
+        when(ownedCouponRepository.findIssuedCouponIds(USER_ID, Set.of(1L))).thenReturn(Set.of(1L));
+        when(couponStockPort.availability(1L, USER_ID)).thenReturn(Availability.RESERVED);
+
+        assertThat(useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(1L), now)).isEmpty();
+    }
+
+    @Test
+    void 실시간_재고를_읽지_못하면_작업을_재시도하도록_예외를_전파한다() {
+        coupons(fixed(1L, "3000"));
+        when(couponStockPort.availability(1L, USER_ID)).thenThrow(new IllegalStateException("redis down"));
+
+        assertThatThrownBy(() -> useCase.compare(USER_ID, SALE_PRICE, Set.of(), SALE_PRICE, Set.of(1L), now))
+            .isInstanceOf(IllegalStateException.class);
     }
 
     private void coupons(final Coupon... coupons) {

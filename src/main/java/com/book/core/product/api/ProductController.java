@@ -37,8 +37,11 @@ class ProductController implements ProductControllerSpec {
 
     @Override
     @GetMapping("/api/v1/products/{productId}")
-    public ResponseEntity<ApiResponse<ProductDetailResponse>> getProductDetail(@Positive @PathVariable("productId") final Long productId) {
-        final var command = commandConverter.toGetProductDetailCommand(productId);
+    public ResponseEntity<ApiResponse<ProductDetailResponse>> getProductDetail(
+        @UserId(required = false) final Long userId,
+        @Positive @PathVariable("productId") final Long productId
+    ) {
+        final var command = commandConverter.toGetProductDetailCommand(productId, userId);
         final var result = productService.getProductDetail(command);
         final var response = resultConverter.toGetProductDetailResponse(result);
         return ResponseEntity.ok(ApiResponse.ok(response));

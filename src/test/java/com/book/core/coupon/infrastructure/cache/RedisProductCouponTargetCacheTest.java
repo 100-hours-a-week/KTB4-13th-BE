@@ -1,6 +1,7 @@
 package com.book.core.coupon.infrastructure.cache;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -73,6 +75,15 @@ class RedisProductCouponTargetCacheTest {
 
         assertThat(cache.getCouponIds(20L, () -> Set.of(7L))).containsExactly(7L);
         verify(values).set(KEY, "[7]", Duration.ofMinutes(1));
+    }
+
+    @Test
+    void 상품별_캐시를_지우고_Redis_오류는_등록을_실패시키지_않는다() {
+        cache.invalidate(List.of(20L, 21L));
+        verify(redis).unlink(List.of(KEY, "product-coupon-targets:21"));
+
+        when(redis.unlink(List.of(KEY))).thenThrow(new RedisConnectionFailureException("연결 실패"));
+        assertThatCode(() -> cache.invalidate(List.of(20L))).doesNotThrowAnyException();
     }
 
     @ParameterizedTest

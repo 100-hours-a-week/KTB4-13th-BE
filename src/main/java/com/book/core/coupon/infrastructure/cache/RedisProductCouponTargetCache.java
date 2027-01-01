@@ -2,6 +2,7 @@ package com.book.core.coupon.infrastructure.cache;
 
 import com.book.core.coupon.application.port.ProductCouponTargetCache;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.Set;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 @Slf4j
 class RedisProductCouponTargetCache implements ProductCouponTargetCache {
+    private static final String KEY_PREFIX = "product-coupon-targets:";
     private static final Duration TTL = Duration.ofMinutes(1);
     private static final TypeReference<Set<Long>> COUPON_IDS = new TypeReference<>() {};
 
@@ -25,7 +27,7 @@ class RedisProductCouponTargetCache implements ProductCouponTargetCache {
 
     @Override
     public Set<Long> getCouponIds(final Long productId, final Supplier<Set<Long>> loader) {
-        final String key = "product-coupon-targets:" + productId;
+        final String key = KEY_PREFIX + productId;
         try {
             final String value = redis.opsForValue().get(key);
             if (value != null) {
@@ -47,5 +49,18 @@ class RedisProductCouponTargetCache implements ProductCouponTargetCache {
                 exception.getClass().getSimpleName());
         }
         return couponIds;
+    }
+
+    @Override
+    public void invalidate(final Collection<Long> productIds) {
+        if (productIds.isEmpty()) {
+            return;
+        }
+        try {
+            redis.unlink(productIds.stream().map((final Long productId) -> KEY_PREFIX + productId).toList());
+        } catch (final DataAccessException exception) {
+            log.warn("[COUPON] 상품 쿠폰 대상 캐시를 무효화하지 못했습니다. products={}, cause={}", productIds.size(),
+                exception.getClass().getSimpleName());
+        }
     }
 }

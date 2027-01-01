@@ -69,6 +69,18 @@ class OwnedCouponRepositoryIntegrationTest {
     }
 
     @Test
+    void 이미_발급받은_쿠폰은_삭제된_기록까지_한_번에_찾는다() {
+        final OwnedCoupon deleted = new OwnedCoupon(7601L, 76010L, OwnedCouponStatus.ISSUED, 1L, 0L);
+        deleted.delete();
+        ownedCouponJpaRepository.saveAndFlush(deleted);
+        ownedCouponJpaRepository.saveAndFlush(new OwnedCoupon(7601L, 76011L, OwnedCouponStatus.ISSUED, 1L, 0L));
+        ownedCouponJpaRepository.saveAndFlush(new OwnedCoupon(7602L, 76012L, OwnedCouponStatus.ISSUED, 1L, 0L));
+
+        assertThat(ownedCouponRepository.findIssuedCouponIds(7601L, List.of(76010L, 76011L, 76012L)))
+            .containsExactlyInAnyOrder(76010L, 76011L);
+    }
+
+    @Test
     void 체크아웃은_회원과_상태와_만료만_필터하고_금액이나_횟수는_필터하지_않는다() {
         final var now = LocalDateTime.of(2026, 10, 13, 9, 0);
         final var valid = saveCoupon(now.plusDays(1));

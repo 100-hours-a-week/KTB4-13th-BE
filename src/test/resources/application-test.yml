@@ -33,6 +33,8 @@ auth:
     refresh-token-expiration: 7d
 
 app:
+  price-alert:
+    enabled: false
   user-withdrawal:
     cron: "-"
   order-expiration:

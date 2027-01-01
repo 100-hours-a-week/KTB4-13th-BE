@@ -25,13 +25,16 @@ import com.book.core.product.application.usecase.InvalidateProductPopularityList
 import com.book.core.product.application.usecase.GetRestockCandidatesUseCase;
 import com.book.core.product.application.usecase.ReceiveProductRestockUseCase;
 import com.book.core.product.application.usecase.RefreshProductPopularitySnapshotUseCase;
+import com.book.core.product.application.usecase.RecordProductViewUseCase;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ProductService {
@@ -50,10 +53,19 @@ public class ProductService {
     private final DeactivateProductUseCase deactivateProductUseCase;
     private final InvalidateProductCacheUseCase invalidateProductCacheUseCase;
     private final InvalidateProductPopularityListCacheUseCase invalidateProductPopularityListCacheUseCase;
+    private final RecordProductViewUseCase recordProductViewUseCase;
 
     public ProductDetailWithoutStock getProductDetail(final GetProductDetailCommand command) {
         final ProductDetail detail = getProductDetailForDisplayUseCase.execute(command.productId());
-        return new ProductDetailWithoutStock(detail, detailCouponIdReader.execute(detail.productId()));
+        final ProductDetailWithoutStock result = new ProductDetailWithoutStock(detail, detailCouponIdReader.execute(detail.productId()));
+        if (command.userId() != null) {
+            try {
+                recordProductViewUseCase.execute(command.userId(), command.productId());
+            } catch (final RuntimeException exception) {
+                log.warn("[PRODUCT] 상세 조회 기록 실패. productId={}, cause={}", command.productId(), exception.getClass().getSimpleName());
+            }
+        }
+        return result;
     }
 
     public int getProductStock(final GetProductDetailCommand command) {

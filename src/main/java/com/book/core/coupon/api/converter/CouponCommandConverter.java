@@ -12,7 +12,8 @@ import org.springframework.stereotype.Component;
 public class CouponCommandConverter {
     public CreateCouponCommand toCreateCouponCommand(final CreateCouponRequest request) {
         return new CreateCouponCommand(request.name(), request.type(), request.discount(), request.maxUseCount(), request.minOrderAmount(),
-            request.maxDiscountAmount(), request.totalQuantity(), request.startsAt(), request.expiredAt());
+            request.maxDiscountAmount(), request.totalQuantity(), request.startsAt(), request.expiredAt(),
+            request.productIds(), request.categoryIds());
     }
 
     public GetCouponsCommand toGetCouponsCommand(final List<Long> couponIds) {

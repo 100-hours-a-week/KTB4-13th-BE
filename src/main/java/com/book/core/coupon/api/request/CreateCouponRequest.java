@@ -10,6 +10,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record CreateCouponRequest(@NotBlank @Size(max = 255) String name, @NotNull CouponType type,
     @NotNull @PositiveOrZero @Digits(integer = 36, fraction = 2) BigDecimal discount, @NotNull @Positive Long maxUseCount,
@@ -17,5 +18,6 @@ public record CreateCouponRequest(@NotBlank @Size(max = 255) String name, @NotNu
     @Schema(description = "정률 쿠폰의 최대 할인 금액(양의 정수 원). 생략하면 상한이 없습니다. 정액 쿠폰에는 지정할 수 없습니다.", example = "5000") @Positive @Digits(integer = 36,
         fraction = 2) BigDecimal maxDiscountAmount,
     @NotNull @Positive Integer totalQuantity,
-    @NotNull LocalDateTime startsAt, @NotNull LocalDateTime expiredAt) {
+    @NotNull LocalDateTime startsAt, @NotNull LocalDateTime expiredAt,
+    List<@NotNull @Positive Long> productIds, List<@NotNull @Positive Long> categoryIds) {
 }

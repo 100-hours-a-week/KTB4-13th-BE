@@ -46,8 +46,10 @@ class CouponTargetRepositoryIntegrationTest {
         deletedTarget.delete();
         couponTargetJpaRepository.saveAndFlush(deletedTarget);
         assertThat(getCouponTargets.execute(List.of(88002L))).containsExactlyInAnyOrder(productCouponId, categoryCouponId);
+        assertThat(couponTargetRepository.findProductIdsByCategoryIds(List.of(88003L))).containsExactly(88002L);
         jdbc.update("UPDATE product_category SET deleted_at = NOW(6) WHERE product_id = 88002");
         assertThat(couponTargetRepository.findCategoryIdsByProductIds(List.of(88002L))).isEmpty();
+        assertThat(couponTargetRepository.findProductIdsByCategoryIds(List.of(88003L))).isEmpty();
         assertThat(getCouponTargets.execute(List.of(88002L))).containsExactly(productCouponId);
     }
 }

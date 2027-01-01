@@ -6,7 +6,13 @@ import java.util.Collection;
 import java.util.List;
 
 public interface CouponTargetRepositoryPort {
+    boolean areActive(final List<Long> productIds, final List<Long> categoryIds);
+
+    void register(final Long couponId, final List<Long> productIds, final List<Long> categoryIds);
+
     List<CouponTarget> findActiveByTargetTypeAndTargetIds(final CouponTargetType targetType, final Collection<Long> targetIds);
 
     List<Long> findCategoryIdsByProductIds(final Collection<Long> productIds);
+
+    List<Long> findProductIdsByCategoryIds(final Collection<Long> categoryIds);
 }

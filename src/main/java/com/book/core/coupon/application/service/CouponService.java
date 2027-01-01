@@ -10,6 +10,7 @@ import com.book.core.coupon.application.usecase.EnqueueCouponIssueUseCase;
 import com.book.core.coupon.application.usecase.GetCouponIssuePolicyUseCase;
 import com.book.core.coupon.application.usecase.GetCouponTargetsUseCase;
 import com.book.core.coupon.application.usecase.GetCouponsUseCase;
+import com.book.core.coupon.application.usecase.InvalidateProductCouponTargetsUseCase;
 import com.book.core.coupon.application.usecase.IssueCouponUseCase;
 import java.util.List;
 
@@ -22,13 +23,16 @@ public class CouponService {
     private final GetCouponTargetsUseCase couponTargetReader;
     private final GetCouponsUseCase couponReader;
     private final CreateCouponUseCase couponCreator;
+    private final InvalidateProductCouponTargetsUseCase couponTargetInvalidator;
     private final IssueCouponUseCase issueCouponUseCase;
     private final GetCouponIssuePolicyUseCase getCouponIssuePolicyUseCase;
 
     private final EnqueueCouponIssueUseCase enqueueCouponIssueUseCase;
 
     public CouponResult createCoupon(final CreateCouponCommand command) {
-        return couponCreator.execute(command);
+        final CouponResult coupon = couponCreator.execute(command);
+        couponTargetInvalidator.execute(command.productIds(), command.categoryIds());
+        return coupon;
     }
 
     public void issue(final IssueCouponCommand command) {

@@ -20,6 +20,10 @@ public class ProductCommandConverter {
         return GetProductDetailCommand.of(productId);
     }
 
+    public GetProductDetailCommand toGetProductDetailCommand(final Long productId, final Long userId) {
+        return new GetProductDetailCommand(productId, userId);
+    }
+
     public DeactivateProductCommand toDeactivateProductCommand(final Long productId) {
         return new DeactivateProductCommand(productId);
     }

@@ -1,5 +1,6 @@
 package com.book.core.coupon.api;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -32,9 +33,11 @@ import com.book.support.config.WebCorsConfiguration;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springdoc.core.configuration.SpringDocConfiguration;
 import org.springdoc.core.properties.SpringDocConfigProperties;
@@ -121,6 +124,18 @@ class CouponControllerTest {
         mvc.perform(post("/admin-api/v1/coupons").contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isBadRequest());
         verifyNoInteractions(couponService);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"productIds,1000,200", "productIds,1001,400", "categoryIds,100,200", "categoryIds,101,400"})
+    void 적용_대상은_상품_1000개와_카테고리_100개까지_받는다(final String field, final int count, final int expected) throws Exception {
+        when(couponService.createCoupon(any())).thenReturn(new CouponResult(10L, "할인", CouponType.PERCENT_RATE,
+            new BigDecimal("0.10"), new BigDecimal("1000"), null, END));
+        final List<Long> ids = LongStream.rangeClosed(1, count).boxed().toList();
+        final String body = createBody("null").replaceFirst("\\{", "{\"" + field + "\":" + ids + ",");
+
+        mvc.perform(post("/admin-api/v1/coupons").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().is(expected));
     }
 
     private static String createBody(final String maxDiscountAmount) {

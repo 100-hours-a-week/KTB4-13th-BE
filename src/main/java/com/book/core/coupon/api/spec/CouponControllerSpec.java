@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 @Tag(name = "Coupon", description = "쿠폰 API")
 public interface CouponControllerSpec {
-    @Operation(summary = "쿠폰 생성", description = "productIds와 categoryIds로 적용 상품과 카테고리를 함께 지정할 수 있습니다. 중복 ID는 한 번만 등록합니다. 생성된 쿠폰 정보를 반환합니다. "
+    @Operation(summary = "쿠폰 생성", description = "productIds와 categoryIds로 적용 상품과 카테고리를 함께 지정할 수 있습니다. 중복 ID는 한 번만 등록합니다. "
+        + "상품은 최대 1,000개, 카테고리는 최대 100개까지 지정할 수 있습니다. 생성된 쿠폰 정보를 반환합니다. "
         + "정률 쿠폰은 maxDiscountAmount로 양의 정수 원 단위 할인 상한을 둘 수 있고, 생략하면 상한이 없습니다. "
         + "정액 쿠폰에 지정하거나 양의 정수 원이 아니면 400을 반환합니다.")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "쿠폰 생성 성공"),

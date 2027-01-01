@@ -19,5 +19,5 @@ public record CreateCouponRequest(@NotBlank @Size(max = 255) String name, @NotNu
         fraction = 2) BigDecimal maxDiscountAmount,
     @NotNull @Positive Integer totalQuantity,
     @NotNull LocalDateTime startsAt, @NotNull LocalDateTime expiredAt,
-    List<@NotNull @Positive Long> productIds, List<@NotNull @Positive Long> categoryIds) {
+    @Size(max = 1000) List<@NotNull @Positive Long> productIds, @Size(max = 100) List<@NotNull @Positive Long> categoryIds) {
 }

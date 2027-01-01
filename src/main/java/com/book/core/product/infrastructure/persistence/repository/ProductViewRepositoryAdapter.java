@@ -19,4 +19,9 @@ class ProductViewRepositoryAdapter implements ProductViewRepositoryPort {
             ON DUPLICATE KEY UPDATE first_viewed_at = LEAST(first_viewed_at, :at), last_viewed_at = GREATEST(last_viewed_at, :at)
             """).param("user", userId).param("product", productId).param("day", viewedAt.toLocalDate()).param("at", viewedAt).update();
     }
+
+    @Override
+    public void deleteByUserId(final Long userId) {
+        jdbc.sql("DELETE FROM product_views WHERE user_id = ?").param(userId).update();
+    }
 }

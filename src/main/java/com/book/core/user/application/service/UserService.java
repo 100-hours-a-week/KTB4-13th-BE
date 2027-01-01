@@ -3,6 +3,7 @@ package com.book.core.user.application.service;
 import com.book.core.library.application.usecase.DeleteAllLibraryBooksUseCase;
 import com.book.core.onboarding.application.usecase.DeleteUserOnboardingDataUseCase;
 import com.book.core.onboarding.application.usecase.RequestProfileSyncUseCase;
+import com.book.core.product.application.usecase.DeleteProductViewsUseCase;
 import com.book.core.user.application.command.UpdateMyInfoCommand;
 import com.book.core.user.application.result.GetMyInfoResult;
 import com.book.core.user.application.usecase.CompleteUserDeletionUseCase;
@@ -31,6 +32,7 @@ public class UserService {
     private final UnlinkWithdrawalProvidersUseCase unlinkWithdrawalProvidersUseCase;
     private final DeleteUserOnboardingDataUseCase deleteUserOnboardingDataUseCase;
     private final DeleteAllLibraryBooksUseCase deleteAllLibraryBooksUseCase;
+    private final DeleteProductViewsUseCase deleteProductViewsUseCase;
     private final CompleteUserDeletionUseCase completeUserDeletionUseCase;
     private final RequestProfileSyncUseCase requestProfileSyncUseCase;
 
@@ -63,6 +65,7 @@ public class UserService {
                 unlinkWithdrawalProvidersUseCase.execute(unlinkProviders.orElseThrow());
                 deleteUserOnboardingDataUseCase.execute(userId);
                 deleteAllLibraryBooksUseCase.execute(userId);
+                deleteProductViewsUseCase.execute(userId);
                 if (completeUserDeletionUseCase.execute(userId)) {
                     completed++;
                 } else {

@@ -169,3 +169,11 @@ CREATE TABLE IF NOT EXISTS profile_sync_jobs (
     attempts INT NOT NULL DEFAULT 0,
     kafka_publish_at DATETIME(6)
 );
+CREATE TABLE IF NOT EXISTS product_views (
+    user_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    viewed_on DATE NOT NULL,
+    first_viewed_at DATETIME(6) NOT NULL,
+    last_viewed_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (user_id, product_id, viewed_on)
+);

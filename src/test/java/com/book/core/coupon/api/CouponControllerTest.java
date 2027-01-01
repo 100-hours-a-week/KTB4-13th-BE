@@ -9,36 +9,40 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.book.common.config.security.UserIdMvcConfig;
 import com.book.common.api.config.SwaggerConfig;
+import com.book.common.config.security.UserIdMvcConfig;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
-import com.book.core.auth.infrastructure.security.SecurityConfiguration;
-import com.book.core.user.application.usecase.CheckUserRestrictionUseCase;
 import com.book.core.auth.infrastructure.security.JwtAuthenticationEntryPoint;
-import com.book.support.config.WebCorsConfiguration;
+import com.book.core.auth.infrastructure.security.SecurityConfiguration;
 import com.book.core.coupon.api.converter.CouponCommandConverter;
 import com.book.core.coupon.api.converter.CouponResultConverter;
 import com.book.core.coupon.application.command.CreateCouponCommand;
-import com.book.core.coupon.application.command.IssueCouponCommand;
-import com.book.core.coupon.application.command.GetOwnedCouponsCommand;
 import com.book.core.coupon.application.command.GetCouponsCommand;
+import com.book.core.coupon.application.command.GetOwnedCouponsCommand;
+import com.book.core.coupon.application.command.IssueCouponCommand;
 import com.book.core.coupon.application.result.CouponResult;
 import com.book.core.coupon.application.result.OwnedCouponResult;
-import com.book.core.coupon.application.service.OwnedCouponService;
 import com.book.core.coupon.application.service.CouponService;
+import com.book.core.coupon.application.service.OwnedCouponService;
 import com.book.core.coupon.domain.enums.CouponType;
 import com.book.core.coupon.domain.enums.OwnedCouponStatus;
+import com.book.core.user.application.usecase.CheckUserRestrictionUseCase;
+import com.book.support.config.WebCorsConfiguration;
 import java.math.BigDecimal;
-import java.util.List;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springdoc.core.configuration.SpringDocConfiguration;
+import org.springdoc.core.properties.SpringDocConfigProperties;
+import org.springdoc.webmvc.core.configuration.MultipleOpenApiSupportConfiguration;
+import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -47,10 +51,6 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springdoc.core.configuration.SpringDocConfiguration;
-import org.springdoc.core.properties.SpringDocConfigProperties;
-import org.springdoc.webmvc.core.configuration.MultipleOpenApiSupportConfiguration;
-import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration;
 
 @WebMvcTest(CouponController.class)
 @Import({CouponCommandConverter.class, CouponResultConverter.class, UserIdMvcConfig.class, SecurityConfiguration.class,
@@ -85,7 +85,7 @@ class CouponControllerTest {
     @Test
     void 관리자_쿠폰_생성은_최대_할인_금액을_Command로_옮기고_응답한다() throws Exception {
         final CreateCouponCommand command = new CreateCouponCommand("할인", CouponType.PERCENT_RATE, new BigDecimal("0.10"), 1L,
-            new BigDecimal("1000"), new BigDecimal("5000.00"), 100, START, END);
+            new BigDecimal("1000"), new BigDecimal("5000.00"), 100, START, END, List.of(), List.of());
         when(couponService.createCoupon(command)).thenReturn(new CouponResult(10L, "할인", CouponType.PERCENT_RATE,
             new BigDecimal("0.10"), new BigDecimal("1000"), new BigDecimal("5000"), END));
 
@@ -98,7 +98,7 @@ class CouponControllerTest {
     @Test
     void 관리자_쿠폰_생성은_최대_할인_금액이_없으면_null로_옮긴다() throws Exception {
         final CreateCouponCommand command = new CreateCouponCommand("할인", CouponType.PERCENT_RATE, new BigDecimal("0.10"), 1L,
-            new BigDecimal("1000"), null, 100, START, END);
+            new BigDecimal("1000"), null, 100, START, END, List.of(), List.of());
         when(couponService.createCoupon(command)).thenReturn(new CouponResult(10L, "할인", CouponType.PERCENT_RATE,
             new BigDecimal("0.10"), new BigDecimal("1000"), null, END));
 
@@ -112,6 +112,14 @@ class CouponControllerTest {
     void 관리자_쿠폰_생성은_잘못된_최대_할인_금액을_HTTP_경계에서_거부한다(final String maxDiscountAmount) throws Exception {
         mvc.perform(post("/admin-api/v1/coupons").contentType(MediaType.APPLICATION_JSON).content(createBody(maxDiscountAmount)))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("E400"));
+        verifyNoInteractions(couponService);
+    }
+
+    @Test
+    void 음수_상품_ID를_거부한다() throws Exception {
+        final String body = createBody("null").replaceFirst("\\{", "{\"productIds\":[-1],");
+        mvc.perform(post("/admin-api/v1/coupons").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isBadRequest());
         verifyNoInteractions(couponService);
     }
 

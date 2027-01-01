@@ -15,8 +15,10 @@ import com.book.core.coupon.application.usecase.IssueCouponUseCase;
 import java.util.List;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CouponService {
@@ -31,7 +33,13 @@ public class CouponService {
 
     public CouponResult createCoupon(final CreateCouponCommand command) {
         final CouponResult coupon = couponCreator.execute(command);
-        couponTargetInvalidator.execute(command.productIds(), command.categoryIds());
+        // 쿠폰은 이미 커밋됐다. 실패로 응답하면 관리자가 같은 쿠폰을 다시 등록하므로 캐시 만료에 맡긴다.
+        try {
+            couponTargetInvalidator.execute(command.productIds(), command.categoryIds());
+        } catch (final RuntimeException exception) {
+            log.warn("[COUPON] 쿠폰 등록 후 대상 캐시를 무효화하지 못했습니다. couponId={}, cause={}", coupon.id(),
+                exception.getClass().getSimpleName());
+        }
         return coupon;
     }
 

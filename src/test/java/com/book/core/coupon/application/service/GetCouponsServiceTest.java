@@ -1,6 +1,7 @@
 package com.book.core.coupon.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -23,6 +24,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.springframework.dao.QueryTimeoutException;
 
 class GetCouponsServiceTest {
     @Test
@@ -56,5 +58,22 @@ class GetCouponsServiceTest {
         final InOrder order = inOrder(creator, invalidator);
         order.verify(creator).execute(command);
         order.verify(invalidator).execute(List.of(1L), List.of(2L));
+    }
+
+    @Test
+    void 쿠폰을_저장한_뒤_캐시_무효화가_실패해도_등록_결과를_반환한다() {
+        final CreateCouponUseCase creator = mock(CreateCouponUseCase.class);
+        final InvalidateProductCouponTargetsUseCase invalidator = mock(InvalidateProductCouponTargetsUseCase.class);
+        final CouponService service = new CouponService(mock(GetCouponTargetsUseCase.class), mock(GetCouponsUseCase.class), creator,
+            invalidator, mock(IssueCouponUseCase.class), mock(GetCouponIssuePolicyUseCase.class), mock(EnqueueCouponIssueUseCase.class));
+        final LocalDateTime start = LocalDateTime.of(2026, 12, 31, 10, 0);
+        final CreateCouponCommand command = new CreateCouponCommand("할인", CouponType.FIXED_AMOUNT, BigDecimal.TEN, 1L, BigDecimal.ZERO,
+            null, 5, start, start.plusDays(1), List.of(), List.of(2L));
+        final CouponResult saved =
+            new CouponResult(10L, "할인", CouponType.FIXED_AMOUNT, BigDecimal.TEN, BigDecimal.ZERO, null, start.plusDays(1));
+        when(creator.execute(command)).thenReturn(saved);
+        doThrow(new QueryTimeoutException("DB 지연")).when(invalidator).execute(List.of(), List.of(2L));
+
+        assertThat(service.createCoupon(command)).isEqualTo(saved);
     }
 }

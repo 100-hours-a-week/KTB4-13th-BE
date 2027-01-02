@@ -23,6 +23,7 @@ import com.book.core.review.domain.ReviewKey;
 import com.book.core.review.domain.enums.ReviewEventType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -46,7 +47,8 @@ public class ReviewService {
         return getReviewCountUseCase.execute(command.target());
     }
 
-    @Transactional
+    // 주문 잠금을 기다린 뒤 다른 요청이 커밋한 리뷰까지 확인하도록 구문마다 최신 데이터를 읽습니다.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Long addReview(final AddReviewCommand command) {
         final ReviewKey reviewKey = validateReviewPolicyUseCase.validateNew(command.userId(), command.target());
         final Long reviewId = addReviewUseCase.execute(command.target(), reviewKey, command.content());

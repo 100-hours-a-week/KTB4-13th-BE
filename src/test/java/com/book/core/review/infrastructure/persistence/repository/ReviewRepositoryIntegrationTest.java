@@ -31,6 +31,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -151,6 +152,7 @@ class ReviewRepositoryIntegrationTest {
     }
 
     @Test
+    @Transactional
     void 결제_후_7일_이내에_구매한_상품을_리뷰_대상으로_조회한다() {
         insertBook(19701L);
         insertBook(19702L);

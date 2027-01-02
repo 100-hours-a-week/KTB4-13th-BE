@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
+import com.book.core.cancel.application.event.OrderItemsFullyRefunded;
 import com.book.core.cancel.application.port.CancelBalanceRepositoryPort;
 import com.book.core.cancel.application.port.CancelRepositoryPort;
 import com.book.core.cancel.domain.Cancel;
@@ -42,8 +43,10 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.mockito.ArgumentCaptor;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -58,6 +61,7 @@ class CancelUseCasesTest {
     private final EarnPointUseCase earn = mock(EarnPointUseCase.class);
     private final DeductPointUseCase deduct = mock(DeductPointUseCase.class);
     private final RecordPaymentHistoryUseCase histories = mock(RecordPaymentHistoryUseCase.class);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final Clock clock = Clock.fixed(Instant.EPOCH, ZoneId.of("Asia/Seoul"));
     private final RequestProfileSyncUseCase requestProfileSync = mock(RequestProfileSyncUseCase.class);
 
@@ -70,6 +74,7 @@ class CancelUseCasesTest {
             new com.book.core.payment.application.result.CanceledPaymentResult("cancel-key", pgCanceledAt))).isEqualTo(5L);
         assertThat(order.status()).isEqualTo(OrderStatus.CANCELED);
         assertThat(balance.cancellablePaidAmount()).isEqualByComparingTo("0");
+        verify(events).publishEvent(new OrderItemsFullyRefunded(1L, List.of(4L)));
         verify(coupons).execute(10L);
         verify(earn).execute(1L, PointType.PAYMENT, 3L, BigDecimal.valueOf(1200));
         verify(deduct).reclaim(1L, PointType.PAYMENT, 3L, PointAmount.PAYMENT);
@@ -109,7 +114,7 @@ class CancelUseCasesTest {
         assertThat(order.status()).isEqualTo(OrderStatus.PARTIAL_CANCELED);
         assertThat(order.items().getFirst().canceledQuantity()).isEqualTo(1);
         verify(deduct).reclaim(1L, PointType.PAYMENT, 3L, PointAmount.PAYMENT);
-        verifyNoInteractions(coupons, earn);
+        verifyNoInteractions(coupons, earn, events);
         final ArgumentCaptor<Cancel> capture = ArgumentCaptor.forClass(Cancel.class);
         verify(cancels).save(capture.capture());
         assertThat(capture.getValue().type()).isEqualTo(CancelType.PARTIAL);
@@ -129,6 +134,7 @@ class CancelUseCasesTest {
         assertThat(order.status()).isEqualTo(OrderStatus.CANCELED);
         verify(coupons).execute(10L);
         verify(earn).execute(1L, PointType.PAYMENT, 3L, BigDecimal.valueOf(100));
+        verify(events).publishEvent(new OrderItemsFullyRefunded(1L, List.of(4L)));
         verifyNoInteractions(deduct);
     }
 
@@ -174,12 +180,13 @@ class CancelUseCasesTest {
     }
 
     private CancelPaymentUseCase full() {
-        return new CancelPaymentUseCase(orders, payments, balances, coupons, earn, deduct, cancels, histories, clock, requestProfileSync);
+        return new CancelPaymentUseCase(orders, payments, balances, coupons, earn, deduct, cancels, histories, clock, requestProfileSync,
+            events);
     }
 
     private PartialCancelPaymentUseCase partial() {
         return new PartialCancelPaymentUseCase(orders, payments, balances, coupons, earn, deduct, cancels, histories, items, clock,
-            requestProfileSync);
+            requestProfileSync, events);
     }
 
     private CancelBalance prepare(final Order order, final Long ownedCouponId) {

@@ -22,6 +22,12 @@ import org.springframework.stereotype.Repository;
 class ReviewQueryRepository {
     private final JPAQueryFactory queryFactory;
 
+    List<Review> findActiveByKeysForUpdate(final Long userId, final List<String> reviewKeys) {
+        return queryFactory.selectFrom(review)
+            .where(review.userId.eq(userId), review.reviewKey.in(reviewKeys), review.deletedAt.isNull())
+            .orderBy(review.id.asc()).setLockMode(LockModeType.PESSIMISTIC_WRITE).fetch();
+    }
+
     Optional<Review> findActiveByIdWithLock(final Long reviewId) {
         final JPAQuery<Review> reviewQuery = queryFactory.selectFrom(review).where(review.id.eq(reviewId).and(review.deletedAt.isNull()))
             .setLockMode(LockModeType.PESSIMISTIC_WRITE);

@@ -38,6 +38,11 @@ public class ReviewRepositoryAdapter implements ReviewRepositoryPort {
     }
 
     @Override
+    public List<Review> findActiveByKeysForUpdate(final Long userId, final List<String> reviewKeys) {
+        return queryRepository.findActiveByKeysForUpdate(userId, reviewKeys);
+    }
+
+    @Override
     public Review save(final Review review) {
         return jpaRepository.save(review);
     }

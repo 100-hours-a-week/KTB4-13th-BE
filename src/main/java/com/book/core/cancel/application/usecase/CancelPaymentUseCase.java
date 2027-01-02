@@ -3,6 +3,7 @@ package com.book.core.cancel.application.usecase;
 import com.book.common.annotation.UseCase;
 import com.book.common.exception.CoreException;
 import com.book.common.exception.ErrorCode;
+import com.book.core.cancel.application.event.OrderItemsFullyRefunded;
 import com.book.core.cancel.application.port.CancelBalanceRepositoryPort;
 import com.book.core.cancel.application.port.CancelRepositoryPort;
 import com.book.core.cancel.domain.Cancel;
@@ -13,6 +14,7 @@ import com.book.core.coupon.application.usecase.RevertOwnedCouponUseCase;
 import com.book.core.onboarding.application.usecase.RequestProfileSyncUseCase;
 import com.book.core.order.application.usecase.GetOrderForCancelUseCase;
 import com.book.core.order.domain.Order;
+import com.book.core.order.domain.OrderItem;
 import com.book.core.order.domain.OrderStatus;
 import com.book.core.payment.application.usecase.GetPaymentUseCase;
 import com.book.core.payment.application.usecase.RecordPaymentHistoryUseCase;
@@ -24,9 +26,11 @@ import com.book.core.point.application.usecase.EarnPointUseCase;
 import com.book.core.point.domain.PointAmount;
 import com.book.core.point.domain.enums.PointType;
 import java.time.Clock;
+import java.util.List;
 import com.book.core.payment.application.result.CanceledPaymentResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 @UseCase
@@ -43,6 +47,7 @@ public class CancelPaymentUseCase {
     private final RecordPaymentHistoryUseCase recordPaymentHistoryUseCase;
     private final Clock clock;
     private final RequestProfileSyncUseCase requestProfileSync;
+    private final ApplicationEventPublisher events;
 
     @Transactional
     public Long execute(final CancelAction action, final CanceledPaymentResult result) {
@@ -56,6 +61,10 @@ public class CancelPaymentUseCase {
         order.canceled();
         if (payment.hasAppliedCoupon()) {
             revertOwnedCouponUseCase.execute(payment.ownedCouponId());
+        }
+        final List<Long> refundedItemIds = order.items().stream().map(OrderItem::id).toList();
+        if (!refundedItemIds.isEmpty()) {
+            events.publishEvent(new OrderItemsFullyRefunded(order.userId(), refundedItemIds));
         }
         earnPointUseCase.execute(payment.userId(), PointType.PAYMENT, payment.id(), payment.usedPoint());
         deductPointUseCase.reclaim(payment.userId(), PointType.PAYMENT, payment.id(), PointAmount.PAYMENT);

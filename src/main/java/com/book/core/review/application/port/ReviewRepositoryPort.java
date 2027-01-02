@@ -15,6 +15,8 @@ public interface ReviewRepositoryPort {
 
     List<String> findUsedReviewKeys(final Long userId, final List<String> reviewKeys);
 
+    List<Review> findActiveByKeysForUpdate(final Long userId, final List<String> reviewKeys);
+
     Review save(final Review review);
 
     Optional<Review> findActiveById(final Long reviewId);
